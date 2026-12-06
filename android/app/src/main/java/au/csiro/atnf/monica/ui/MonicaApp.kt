@@ -142,9 +142,17 @@ fun MonicaApp(viewModel: MonicaViewModel) {
 
                 MonicaTab.POINTS -> PointBrowserScreen(
                     state = state,
-                    onPlotPoint = { fullName ->
-                        viewModel.quickPlotPoint(fullName)
+                    onPlotPoint = { pointName, sources ->
+                        viewModel.quickPlotPointForSources(pointName, sources)
                         activeTab = MonicaTab.GRAPHS
+                    },
+                    onAddPointToTable = { tableId, pointName, sources ->
+                        viewModel.addPointToExistingTable(tableId, pointName, sources)
+                        activeTab = MonicaTab.TABLES
+                    },
+                    onCreateTableForPoint = { title, pointName, sources ->
+                        viewModel.createTableForPoint(title, pointName, sources)
+                        activeTab = MonicaTab.TABLES
                     }
                 )
 

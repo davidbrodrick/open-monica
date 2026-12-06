@@ -378,7 +378,7 @@ class MonicaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Quick-plot a single monitor point (e.g., when tapping a cell in a Point Table or Point Browser).
+     * Quick-plot a single monitor point (e.g., when tapping a cell in a Point Table).
      */
     fun quickPlotPoint(fullPointName: String) {
         val existing = _uiState.value.timeSeriesList.find {
@@ -398,6 +398,62 @@ class MonicaViewModel(application: Application) : AndroidViewModel(application) 
             yAxisLabel = meta?.units.orEmpty()
         )
         saveTimeSeries(newConfig)
+    }
+
+    /**
+     * Quick-plot a monitor point across all of its sources (one trace per source).
+     */
+    fun quickPlotPointForSources(pointName: String, sources: List<String>) {
+        val fullNames = if (sources.isEmpty()) {
+            listOf(pointName)
+        } else {
+            sources.map { "$it.$pointName" }
+        }
+        val existing = _uiState.value.timeSeriesList.find { it.pointNames == fullNames }
+        if (existing != null) {
+            selectTimeSeries(existing.id)
+            return
+        }
+        val units = fullNames.firstNotNullOfOrNull { _uiState.value.metadataCache[it]?.units?.takeIf { u -> u.isNotEmpty() } }
+            .orEmpty()
+        val newConfig = TimeSeriesConfig(
+            id = "ts-${UUID.randomUUID().toString().take(8)}",
+            title = pointName,
+            pointNames = fullNames,
+            spanMillis = 15 * 60 * 1000L,
+            isLive = true,
+            yAxisLabel = units
+        )
+        saveTimeSeries(newConfig)
+    }
+
+    /**
+     * Add a monitor point (and all of its sources) to an existing Point Table.
+     */
+    fun addPointToExistingTable(tableId: String, pointName: String, sources: List<String>) {
+        val existing = _uiState.value.pointTables.find { it.id == tableId } ?: return
+        val mergedSources = (existing.sources + sources.filter { it.isNotBlank() }).distinct()
+        val mergedPoints = if (existing.points.any { it.trim() == pointName }) {
+            existing.points
+        } else {
+            existing.points + pointName
+        }
+        savePointTable(existing.copy(sources = mergedSources, points = mergedPoints))
+    }
+
+    /**
+     * Create a new Point Table for a monitor point including all of its sources.
+     */
+    fun createTableForPoint(title: String, pointName: String, sources: List<String>) {
+        val cleanSources = sources.filter { it.isNotBlank() }.distinct()
+        if (cleanSources.isEmpty()) return
+        val newTable = PointTableConfig(
+            id = "table-${UUID.randomUUID().toString().take(8)}",
+            title = title.trim().ifEmpty { pointName },
+            sources = cleanSources,
+            points = listOf(pointName)
+        )
+        savePointTable(newTable)
     }
 
     fun refreshTimeSeriesNow() {
