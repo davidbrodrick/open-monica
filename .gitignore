@@ -12,3 +12,7 @@
 # Intellij Idea
 /.idea/
 /*.iml
+
+# VS Code / Java Language Server
+/.vscode/
+clientlibs/restlet/.project
