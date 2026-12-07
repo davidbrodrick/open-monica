@@ -1,0 +1,412 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000010000000000000001 /* MoniCAApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001 /* MoniCAApp.swift */; };
+		A10000020000000000000001 /* MonicaModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* MonicaModels.swift */; };
+		A10000030000000000000001 /* PointTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* PointTree.swift */; };
+		A10000040000000000000001 /* BatTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000001 /* BatTime.swift */; };
+		A10000050000000000000001 /* MonicaDataSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000050000000000000001 /* MonicaDataSource.swift */; };
+		A10000060000000000000001 /* MonicaAsciiClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000060000000000000001 /* MonicaAsciiClient.swift */; };
+		A10000070000000000000001 /* DemoMonicaDataSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000070000000000000001 /* DemoMonicaDataSource.swift */; };
+		A10000080000000000000001 /* MonicaPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000080000000000000001 /* MonicaPreferences.swift */; };
+		A10000090000000000000001 /* MonicaViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000090000000000000001 /* MonicaViewModel.swift */; };
+		A10000100000000000000001 /* PointTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100000000000000001 /* PointTableView.swift */; };
+		A10000110000000000000001 /* TimeSeriesChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000110000000000000001 /* TimeSeriesChartView.swift */; };
+		A10000120000000000000001 /* TimeSeriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000120000000000000001 /* TimeSeriesView.swift */; };
+		A10000130000000000000001 /* PointBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000130000000000000001 /* PointBrowserView.swift */; };
+		A10000140000000000000001 /* ServersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000140000000000000001 /* ServersView.swift */; };
+		A10000150000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000150000000000000001 /* Assets.xcassets */; };
+		A10000160000000000000001 /* MonicaCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000160000000000000001 /* MonicaCoreTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C10000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D10000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E10000010000000000000001;
+			remoteInfo = MoniCA;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		B10000010000000000000001 /* MoniCAApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoniCAApp.swift; sourceTree = "<group>"; };
+		B10000020000000000000001 /* MonicaModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonicaModels.swift; sourceTree = "<group>"; };
+		B10000030000000000000001 /* PointTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointTree.swift; sourceTree = "<group>"; };
+		B10000040000000000000001 /* BatTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatTime.swift; sourceTree = "<group>"; };
+		B10000050000000000000001 /* MonicaDataSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonicaDataSource.swift; sourceTree = "<group>"; };
+		B10000060000000000000001 /* MonicaAsciiClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonicaAsciiClient.swift; sourceTree = "<group>"; };
+		B10000070000000000000001 /* DemoMonicaDataSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMonicaDataSource.swift; sourceTree = "<group>"; };
+		B10000080000000000000001 /* MonicaPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonicaPreferences.swift; sourceTree = "<group>"; };
+		B10000090000000000000001 /* MonicaViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonicaViewModel.swift; sourceTree = "<group>"; };
+		B10000100000000000000001 /* PointTableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointTableView.swift; sourceTree = "<group>"; };
+		B10000110000000000000001 /* TimeSeriesChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeSeriesChartView.swift; sourceTree = "<group>"; };
+		B10000120000000000000001 /* TimeSeriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeSeriesView.swift; sourceTree = "<group>"; };
+		B10000130000000000000001 /* PointBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointBrowserView.swift; sourceTree = "<group>"; };
+		B10000140000000000000001 /* ServersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServersView.swift; sourceTree = "<group>"; };
+		B10000150000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000160000000000000001 /* MonicaCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonicaCoreTests.swift; sourceTree = "<group>"; };
+		B10000170000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B20000010000000000000001 /* MoniCA.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MoniCA.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000020000000000000001 /* MoniCATests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MoniCATests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F10000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F10000020000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		G10000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				G10000020000000000000001 /* MoniCA */,
+				G10000080000000000000001 /* MoniCATests */,
+				G10000090000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		G10000020000000000000001 /* MoniCA */ = {
+			isa = PBXGroup;
+			children = (
+				B10000010000000000000001 /* MoniCAApp.swift */,
+				B10000150000000000000001 /* Assets.xcassets */,
+				B10000170000000000000001 /* Info.plist */,
+				G10000030000000000000001 /* Models */,
+				G10000040000000000000001 /* Protocol */,
+				G10000050000000000000001 /* Data */,
+				G10000060000000000000001 /* ViewModels */,
+				G10000070000000000000001 /* Views */,
+			);
+			path = MoniCA;
+			sourceTree = "<group>";
+		};
+		G10000030000000000000001 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				B10000020000000000000001 /* MonicaModels.swift */,
+				B10000030000000000000001 /* PointTree.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		G10000040000000000000001 /* Protocol */ = {
+			isa = PBXGroup;
+			children = (
+				B10000040000000000000001 /* BatTime.swift */,
+				B10000050000000000000001 /* MonicaDataSource.swift */,
+				B10000060000000000000001 /* MonicaAsciiClient.swift */,
+				B10000070000000000000001 /* DemoMonicaDataSource.swift */,
+			);
+			path = Protocol;
+			sourceTree = "<group>";
+		};
+		G10000050000000000000001 /* Data */ = {
+			isa = PBXGroup;
+			children = (
+				B10000080000000000000001 /* MonicaPreferences.swift */,
+			);
+			path = Data;
+			sourceTree = "<group>";
+		};
+		G10000060000000000000001 /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				B10000090000000000000001 /* MonicaViewModel.swift */,
+			);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		G10000070000000000000001 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				B10000100000000000000001 /* PointTableView.swift */,
+				B10000110000000000000001 /* TimeSeriesChartView.swift */,
+				B10000120000000000000001 /* TimeSeriesView.swift */,
+				B10000130000000000000001 /* PointBrowserView.swift */,
+				B10000140000000000000001 /* ServersView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		G10000080000000000000001 /* MoniCATests */ = {
+			isa = PBXGroup;
+			children = (
+				B10000160000000000000001 /* MonicaCoreTests.swift */,
+			);
+			path = MoniCATests;
+			sourceTree = "<group>";
+		};
+		G10000090000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B20000010000000000000001 /* MoniCA.app */,
+				B20000020000000000000001 /* MoniCATests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E10000010000000000000001 /* MoniCA */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C20000020000000000000001 /* Build configuration list for PBXNativeTarget "MoniCA" */;
+			buildPhases = (
+				S10000010000000000000001 /* Sources */,
+				F10000010000000000000001 /* Frameworks */,
+				R10000010000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MoniCA;
+			productName = MoniCA;
+			productReference = B20000010000000000000001 /* MoniCA.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E10000020000000000000001 /* MoniCATests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C20000030000000000000001 /* Build configuration list for PBXNativeTarget "MoniCATests" */;
+			buildPhases = (
+				S10000020000000000000001 /* Sources */,
+				F10000020000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D20000010000000000000001 /* PBXTargetDependency */,
+			);
+			name = MoniCATests;
+			productName = MoniCATests;
+			productReference = B20000020000000000000001 /* MoniCATests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D10000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					E10000010000000000000001 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					E10000020000000000000001 = {
+						CreatedOnToolsVersion = 15.0;
+						TestTargetID = E10000010000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = C20000010000000000000001 /* Build configuration list for PBXProject "MoniCA" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = G10000010000000000000001;
+			productRefGroup = G10000090000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E10000010000000000000001 /* MoniCA */,
+				E10000020000000000000001 /* MoniCATests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		R10000010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000150000000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		S10000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000001 /* MoniCAApp.swift in Sources */,
+				A10000020000000000000001 /* MonicaModels.swift in Sources */,
+				A10000030000000000000001 /* PointTree.swift in Sources */,
+				A10000040000000000000001 /* BatTime.swift in Sources */,
+				A10000050000000000000001 /* MonicaDataSource.swift in Sources */,
+				A10000060000000000000001 /* MonicaAsciiClient.swift in Sources */,
+				A10000070000000000000001 /* DemoMonicaDataSource.swift in Sources */,
+				A10000080000000000000001 /* MonicaPreferences.swift in Sources */,
+				A10000090000000000000001 /* MonicaViewModel.swift in Sources */,
+				A10000100000000000000001 /* PointTableView.swift in Sources */,
+				A10000110000000000000001 /* TimeSeriesChartView.swift in Sources */,
+				A10000120000000000000001 /* TimeSeriesView.swift in Sources */,
+				A10000130000000000000001 /* PointBrowserView.swift in Sources */,
+				A10000140000000000000001 /* ServersView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		S10000020000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000160000000000000001 /* MonicaCoreTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		D20000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E10000010000000000000001 /* MoniCA */;
+			targetProxy = C10000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		C30000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.9;
+			};
+			name = Debug;
+		};
+		C30000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.9;
+			};
+			name = Release;
+		};
+		C30000030000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MoniCA/Info.plist;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = au.csiro.atnf.monica;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C30000040000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MoniCA/Info.plist;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = au.csiro.atnf.monica;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		C30000050000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = au.csiro.atnf.monica.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MoniCA.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MoniCA";
+			};
+			name = Debug;
+		};
+		C30000060000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = au.csiro.atnf.monica.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MoniCA.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MoniCA";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C20000010000000000000001 /* Build configuration list for PBXProject "MoniCA" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C30000010000000000000001 /* Debug */,
+				C30000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C20000020000000000000001 /* Build configuration list for PBXNativeTarget "MoniCA" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C30000030000000000000001 /* Debug */,
+				C30000040000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C20000030000000000000001 /* Build configuration list for PBXNativeTarget "MoniCATests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C30000050000000000000001 /* Debug */,
+				C30000060000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = D10000010000000000000001 /* Project object */;
+}
