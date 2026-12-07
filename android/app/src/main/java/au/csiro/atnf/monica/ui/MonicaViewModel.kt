@@ -300,7 +300,7 @@ class MonicaViewModel(application: Application) : AndroidViewModel(application) 
         for (pt in table.points) {
             val trimmed = pt.trim()
             if (trimmed.isEmpty() || trimmed == "-") continue
-            for (src in table.sources) {
+            for (src in table.visibleSources) {
                 val s = src.trim()
                 if (s.isNotEmpty()) {
                     names.add("$s.$trimmed")

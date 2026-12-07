@@ -80,8 +80,12 @@ data class PointTableConfig(
     val id: String,
     val title: String,
     val sources: List<String>,
-    val points: List<String>
-)
+    val points: List<String>,
+    val hiddenSources: Set<String> = emptySet()
+) {
+    val visibleSources: List<String>
+        get() = sources.filter { it !in hiddenSources }
+}
 
 @Serializable
 enum class PlotStyle(val label: String) {

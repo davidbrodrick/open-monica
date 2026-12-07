@@ -2,6 +2,8 @@
 
 A native Android client (Kotlin + Jetpack Compose + Material 3) for **MoniCA** (Monitoring and Control for Radio Observatories), mirroring the core Point Table (`ATPointTable`) and Time Series (`ATTimeSeries`) views from the desktop Java GUI.
 
+> See the **[Visual Walkthrough](docs/WALKTHROUGH.md)** for screenshots of all screens, or **[INSTALL.md](INSTALL.md)** for step-by-step phone installation instructions.
+
 ## Features
 
 - **Direct MoniCA Server Connection (ASCII Protocol)**: Connects directly over TCP to MoniCA's built-in `MoniCAServerASCII` interface (default port `8051`, configured via `ASCIIPort` in `monitor-config.txt`) — no separate web proxy or ZeroC Ice mobile runtime required.

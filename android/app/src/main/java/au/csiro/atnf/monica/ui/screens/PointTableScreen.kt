@@ -8,6 +8,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,14 +22,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -162,10 +167,18 @@ fun PointTableScreen(
 
         HorizontalDivider()
 
+        val visibleSources = activeTable?.visibleSources.orEmpty()
         if (activeTable == null || activeTable.sources.isEmpty() || activeTable.points.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     "No points configured. Tap Edit or New to add sources and points.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else if (visibleSources.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "All sources are currently hidden. Tap Edit to show sources.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -192,7 +205,7 @@ fun PointTableScreen(
                     maxLines = 1
                 )
                 Row(modifier = Modifier.horizontalScroll(horizontalScrollState)) {
-                    activeTable.sources.forEach { src ->
+                    visibleSources.forEach { src ->
                         Text(
                             text = src,
                             modifier = Modifier
@@ -239,9 +252,9 @@ fun PointTableScreen(
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
                         }
 
-                        // Resolve units from the first source that has metadata or sample units
-                        val firstFullName = "${activeTable.sources.first()}.$pt"
-                        val rowUnits = activeTable.sources.firstNotNullOfOrNull { src ->
+                        // Resolve units from the first visible source that has metadata or sample units
+                        val firstFullName = "${visibleSources.first()}.$pt"
+                        val rowUnits = visibleSources.firstNotNullOfOrNull { src ->
                             val full = "$src.$pt"
                             state.metadataCache[full]?.units?.takeIf { it.isNotEmpty() }
                                 ?: state.tableSamples[full]?.units?.takeIf { it.isNotEmpty() }
@@ -287,7 +300,7 @@ fun PointTableScreen(
                                 modifier = Modifier.horizontalScroll(horizontalScrollState),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                activeTable.sources.forEach { src ->
+                                visibleSources.forEach { src ->
                                     val fullName = "$src.$pt"
                                     val sample = state.tableSamples[fullName]
                                     val meta = state.metadataCache[fullName]
@@ -416,6 +429,7 @@ private fun isSampleStale(sample: PointSample?, meta: PointMetadata?, nowMs: Lon
     return ageMs > (periodSec * 2_000.0).toLong().coerceAtLeast(10_000L)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PointTableEditorDialog(
     initial: PointTableConfig,
@@ -425,7 +439,15 @@ private fun PointTableEditorDialog(
 ) {
     var title by remember { mutableStateOf(initial.title) }
     var sourcesText by remember { mutableStateOf(initial.sources.joinToString(", ")) }
+    var hiddenSources by remember { mutableStateOf(initial.hiddenSources) }
     var pointsText by remember { mutableStateOf(initial.points.joinToString("\n")) }
+
+    val parsedSources = remember(sourcesText) {
+        sourcesText.split(',', ':', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
 
     val discoveredSources = remember(availablePointNames) {
         availablePointNames.map { it.substringBefore('.', "") }.filter { it.isNotEmpty() }.distinct().sorted()
@@ -435,7 +457,10 @@ private fun PointTableEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text("Configure Point Table") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -455,6 +480,52 @@ private fun PointTableEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (parsedSources.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Visible Sources (tap to show/hide)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            parsedSources.forEach { src ->
+                                val isVisible = src !in hiddenSources
+                                FilterChip(
+                                    selected = isVisible,
+                                    onClick = {
+                                        hiddenSources = if (isVisible) {
+                                            hiddenSources + src
+                                        } else {
+                                            hiddenSources - src
+                                        }
+                                    },
+                                    leadingIcon = if (isVisible) {
+                                        {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    label = { Text(src) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = pointsText,
                     onValueChange = { pointsText = it },
@@ -476,17 +547,16 @@ private fun PointTableEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val sources = sourcesText.split(',', ':', '\n')
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() }
                     val points = pointsText.lines()
                         .map { it.trim() }
                         .filter { it.isNotEmpty() }
-                    if (sources.isNotEmpty() && points.isNotEmpty()) {
+                    if (parsedSources.isNotEmpty() && points.isNotEmpty()) {
+                        val cleanedHidden = hiddenSources.intersect(parsedSources.toSet())
                         onSave(
                             initial.copy(
                                 title = title.trim().ifEmpty { "Point Table" },
-                                sources = sources,
+                                sources = parsedSources,
+                                hiddenSources = cleanedHidden,
                                 points = points
                             )
                         )
