@@ -38,7 +38,7 @@ export class MonicaJsonClient {
     try {
       data = JSON.parse(text);
     } catch (e) {
-      throw new Error(`Invalid JSON from CGI (${params.action}): ${e.message}`);
+      throw new Error(`Invalid JSON from CGI (${params.action}): ${e.message} [${text.slice(0, 160)}]`);
     }
     if (data && data.error) {
       throw new Error(data.error);

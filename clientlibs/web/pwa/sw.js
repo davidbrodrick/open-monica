@@ -1,4 +1,4 @@
-const CACHE_NAME = 'monica-pwa-v13';
+const CACHE_NAME = 'monica-pwa-v14';
 const APP_SHELL = [
   './',
   './index.html',

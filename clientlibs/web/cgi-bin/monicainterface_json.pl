@@ -86,10 +86,13 @@ if ($action eq "points"){
 	next unless defined $point_vals[$i] && defined $point_vals[$i]->point;
 	my $thisvalue=$point_vals[$i]->val;
 	my $pointDetail = { "pointName" => $point_vals[$i]->point };
+	my $bat = $point_vals[$i]->bat;
+	my $valid_bat = (defined($bat) && $bat =~ /^(?:0x[0-9a-fA-F]+|\d+)$/);
 	if ($time_format[$i] == 0) {
-	    $pointDetail->{"time"} = defined($point_vals[$i]->bat) ? bat2cal($point_vals[$i]->bat,0) : "";
+	    $pointDetail->{"time"} = $valid_bat ? bat2cal($bat,0) : "";
 	} elsif ($time_format[$i] == 1) {
-	    $pointDetail->{"time"} = defined($point_vals[$i]->bat) ? (bat2unixtime($point_vals[$i]->bat)*1000) : 0;
+	    my $ms = $valid_bat ? (bat2unixtime($bat)*1000) : 0;
+	    $pointDetail->{"time"} = (defined($ms) && $ms =~ /^-?\d+(?:\.\d+)?$/) ? ($ms + 0) : 0;
 	}
 	my $estate = (!defined($point_vals[$i]->errorstate) ||
 		      (($point_vals[$i]->errorstate ne "true") &&
