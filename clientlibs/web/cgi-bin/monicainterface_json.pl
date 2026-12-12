@@ -18,7 +18,7 @@ my %input=$in->Vars;
 
 # JBS 2023-10-11: altered script to sanitise all inputs for security.
 
-alarm(5);
+alarm(20);
 
 # start the JSON output
 print $in->header(-type => 'application/json', -charset => 'utf-8');
@@ -83,39 +83,20 @@ if ($action eq "points"){
     $JSONobject->{"pointData"} = [];
     # print back the points
     for (my $i=0;$i<=$#point_vals;$i++){
-#	$point_vals[$i]->val=~s/\'/\\\'/g;
-#	if ($i>0){
-#	    print ",\n";
-#	}
+	next unless defined $point_vals[$i] && defined $point_vals[$i]->point;
 	my $thisvalue=$point_vals[$i]->val;
-#	if ($thisvalue=~/\'/){
-#	    $thisvalue=~s/\'/\\'/g;
-#	}
-#	if ($thisvalue=~/\"/) {
-#	    $thisvalue =~ s/\"/\\"/g;
-#	}
-#	print "{ \"pointName\": \"".$point_vals[$i]->point."\",";
 	my $pointDetail = { "pointName" => $point_vals[$i]->point };
 	if ($time_format[$i] == 0) {
-#	    print " \"time\": \"".bat2cal($point_vals[$i]->bat,0)."\",";
-	    $pointDetail->{"time"} = bat2cal($point_vals[$i]->bat,0);
+	    $pointDetail->{"time"} = defined($point_vals[$i]->bat) ? bat2cal($point_vals[$i]->bat,0) : "";
 	} elsif ($time_format[$i] == 1) {
-#	    print " \"time\": ".(bat2unixtime($point_vals[$i]->bat)*1000).",";
-	    $pointDetail->{"time"} = bat2unixtime($point_vals[$i]->bat)*1000;
+	    $pointDetail->{"time"} = defined($point_vals[$i]->bat) ? (bat2unixtime($point_vals[$i]->bat)*1000) : 0;
 	}
-	my $estate = (($point_vals[$i]->errorstate ne "true") &&
-		      ($point_vals[$i]->errorstate ne "false")) ? 
+	my $estate = (!defined($point_vals[$i]->errorstate) ||
+		      (($point_vals[$i]->errorstate ne "true") &&
+		       ($point_vals[$i]->errorstate ne "false"))) ?
 		      "false" : $point_vals[$i]->errorstate;
-#	if (looks_like_number($thisvalue)) {
-#	    print " \"value\": ".$thisvalue.",";
-#	} else {
-#	    print " \"value\": \"".$thisvalue."\",";
-#	}
-	$pointDetail->{"value"} = $thisvalue;
+	$pointDetail->{"value"} = defined($thisvalue) ? $thisvalue : "?";
 	$pointDetail->{"errorState"} = ($estate eq "true") ? JSON::true : JSON::false;
-##	print $point_vals[$i]->point." ".bat2cal($point_vals[$i]->bat,0)." ".
-##	$point_vals[$i]->val.
-##	" ".$point_vals[$i]->errorstate."\n";
 	push @{$JSONobject->{"pointData"}}, $pointDetail;
     }
 #    print Dumper $JSONobject;
@@ -146,13 +127,15 @@ if ($action eq "points"){
 
     my @desc_list;
     for (my $i=0;$i<=$#point_descriptions;$i++){
-	my $utime = ($point_descriptions[$i]->updatetime ne "") ?
-	    $point_descriptions[$i]->updatetime + 0 : 10.0;
+	next unless defined $point_descriptions[$i] && defined $point_descriptions[$i]->point;
+	my $raw_utime = $point_descriptions[$i]->updatetime;
+	my $utime = (defined($raw_utime) && $raw_utime =~ /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/) ?
+	    ($raw_utime + 0) : 10.0;
 	push @desc_list, {
 	    "pointName"   => $point_descriptions[$i]->point,
 	    "updateTime"  => $utime,
-	    "units"       => $point_descriptions[$i]->units,
-	    "description" => $point_descriptions[$i]->description
+	    "units"       => $point_descriptions[$i]->units // "",
+	    "description" => $point_descriptions[$i]->description // ""
 	};
     }
     print to_json({ "data" => \@desc_list });

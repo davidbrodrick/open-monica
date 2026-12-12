@@ -30,7 +30,16 @@ export class MonicaJsonClient {
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
     }
-    const data = await resp.json();
+    const text = await resp.text();
+    if (!text || !text.trim()) {
+      throw new Error(`Empty response from CGI (${params.action})`);
+    }
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      throw new Error(`Invalid JSON from CGI (${params.action}): ${e.message}`);
+    }
     if (data && data.error) {
       throw new Error(data.error);
     }
@@ -83,33 +92,37 @@ export class MonicaJsonClient {
 
   async poll2(pointNames, metadataCache = {}) {
     if (!pointNames || pointNames.length === 0) return {};
-    const encoded = pointNames.map((p) => `${p}...TD`).join(';');
-    const data = await this._post({
-      action: 'points',
-      points: encoded
-    });
     const out = {};
-    const rows = Array.isArray(data?.pointData) ? data.pointData : [];
-    for (const row of rows) {
-      const name = row?.pointName;
-      if (!name) continue;
-      const raw = row.value !== undefined && row.value !== null ? String(row.value) : '?';
-      const ts = Number(row.time) || 0;
-      const isMissing = raw === '?' || ts <= 0;
-      const isOk =
-        row.errorState === undefined || row.errorState === null
-          ? true
-          : parseBool(row.errorState);
-      out[name] = {
-        pointName: name,
-        timestampMillis: ts,
-        rawValue: raw,
-        numericValue: parseNumericValue(raw),
-        units: metadataCache[name]?.units || '',
-        // monpoll2 reports okBool (true = good state, false = bad/alarm state)
-        isAlarm: !isOk,
-        isMissing
-      };
+    const chunkSize = 50;
+    for (let i = 0; i < pointNames.length; i += chunkSize) {
+      const chunk = pointNames.slice(i, i + chunkSize);
+      const encoded = chunk.map((p) => `${p}...TD`).join(';');
+      const data = await this._post({
+        action: 'points',
+        points: encoded
+      });
+      const rows = Array.isArray(data?.pointData) ? data.pointData : [];
+      for (const row of rows) {
+        const name = row?.pointName;
+        if (!name) continue;
+        const raw = row.value !== undefined && row.value !== null ? String(row.value) : '?';
+        const ts = Number(row.time) || 0;
+        const isMissing = raw === '?' || ts <= 0;
+        const isOk =
+          row.errorState === undefined || row.errorState === null
+            ? true
+            : parseBool(row.errorState);
+        out[name] = {
+          pointName: name,
+          timestampMillis: ts,
+          rawValue: raw,
+          numericValue: parseNumericValue(raw),
+          units: metadataCache[name]?.units || '',
+          // monpoll2 reports okBool (true = good state, false = bad/alarm state)
+          isAlarm: !isOk,
+          isMissing
+        };
+      }
     }
     return out;
   }

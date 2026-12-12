@@ -37,6 +37,8 @@ const state = {
   tableSamples: {},
   tableLastUpdatedMs: 0,
   tablePollIntervalMs: 2000,
+  tablePolling: false,
+  tableError: null,
 
   timeSeriesList: [],
   activeTimeSeriesId: '',
@@ -222,7 +224,7 @@ async function ensureMetadata(pointNames) {
 
 async function pollActiveTable() {
   if (!dataSource || state.connectionStatus !== 'connected') return;
-  if (state.dropdownOpen) return;
+  if (state.dropdownOpen || state.tablePolling) return;
   const table = getActiveTable();
   if (!table) return;
 
@@ -239,14 +241,20 @@ async function pollActiveTable() {
   }
   if (fullPoints.length === 0) return;
 
+  state.tablePolling = true;
   try {
     await ensureMetadata(fullPoints);
     const samples = await dataSource.poll2(fullPoints, state.metadataCache);
     state.tableSamples = { ...state.tableSamples, ...samples };
     state.tableLastUpdatedMs = Date.now();
+    state.tableError = null;
     if (state.activeTab === 'tables' && !state.dropdownOpen) render();
   } catch (err) {
-    state.connectionError = err?.message || 'Poll failed';
+    state.tableError = err?.message || 'Poll failed';
+    state.connectionError = state.tableError;
+    if (state.activeTab === 'tables' && !state.dropdownOpen) render();
+  } finally {
+    state.tablePolling = false;
   }
 }
 
@@ -482,7 +490,11 @@ function renderTablesTab() {
         ${pollChips}
       </div>
       <div class="toolbar-group">
-        <span class="meta-text">${state.tableLastUpdatedMs ? formatUtcFull(state.tableLastUpdatedMs) : 'Waiting...'}</span>
+        ${
+          state.tableError
+            ? `<span class="meta-text" style="color:var(--error)">${escapeHtml(state.tableError)}</span>`
+            : `<span class="meta-text">${state.tableLastUpdatedMs ? formatUtcFull(state.tableLastUpdatedMs) : 'Waiting...'}</span>`
+        }
         ${active ? `<button id="edit-table-btn" class="btn small">Edit</button>` : ''}
         ${active ? `<button id="del-table-btn" class="btn small danger">Delete</button>` : ''}
       </div>
