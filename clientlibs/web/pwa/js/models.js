@@ -62,6 +62,37 @@ export function formatUtcCgiStart(epochMs) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}:${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
 }
 
+export function formatRelTimeIfApplicable(raw) {
+  if (typeof raw !== 'string') return raw;
+  const trimmed = raw.trim();
+  // MoniCA RelTime.Format.DECIMAL_BAT emits positive durations as "+<microseconds>"
+  if (!/^\+\d+$/.test(trimmed)) return raw;
+  const micros = Number(trimmed.slice(1));
+  if (!Number.isFinite(micros)) return raw;
+
+  const totalMs = Math.floor(micros / 1000);
+  const ms = totalMs % 1000;
+  const totalSec = Math.floor(totalMs / 1000);
+  const s = totalSec % 60;
+  const totalMin = Math.floor(totalSec / 60);
+  const m = totalMin % 60;
+  const totalHours = Math.floor(totalMin / 60);
+  const h = totalHours % 24;
+  const d = Math.floor(totalHours / 24);
+
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const pad3 = (n) => String(n).padStart(3, '0');
+  const frac = ms > 0 ? `.${pad3(ms)}` : '';
+
+  if (d === 0 && h === 0 && m === 0) {
+    return `${pad2(s)}${frac}`;
+  }
+  if (d === 0) {
+    return `${pad2(h)}:${pad2(m)}:${pad2(s)}${frac}`;
+  }
+  return `${d}d ${pad2(h)}:${pad2(m)}:${pad2(s)}${frac}`;
+}
+
 export function shortId(prefix) {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 }

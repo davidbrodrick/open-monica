@@ -6,6 +6,8 @@ const KEYS = {
   ACTIVE_SERVER: 'monica_pwa_active_server_v1',
   TABLES_PREFIX: 'monica_pwa_tables_v2_',
   TIMESERIES_PREFIX: 'monica_pwa_timeseries_v2_',
+  ACTIVE_TABLE_PREFIX: 'monica_pwa_active_table_v1_',
+  ACTIVE_SERIES_PREFIX: 'monica_pwa_active_series_v1_',
   THEME: 'monica_pwa_theme_v1'
 };
 
@@ -100,6 +102,18 @@ export const store = {
 
   saveTimeSeries: (serverId, series) => {
     if (serverId) localStorage.setItem(KEYS.TIMESERIES_PREFIX + serverId, JSON.stringify(series));
+  },
+
+  loadActiveTableId: (serverId) =>
+    serverId ? localStorage.getItem(KEYS.ACTIVE_TABLE_PREFIX + serverId) || '' : '',
+  saveActiveTableId: (serverId, tableId) => {
+    if (serverId) localStorage.setItem(KEYS.ACTIVE_TABLE_PREFIX + serverId, tableId || '');
+  },
+
+  loadActiveTimeSeriesId: (serverId) =>
+    serverId ? localStorage.getItem(KEYS.ACTIVE_SERIES_PREFIX + serverId) || '' : '',
+  saveActiveTimeSeriesId: (serverId, seriesId) => {
+    if (serverId) localStorage.setItem(KEYS.ACTIVE_SERIES_PREFIX + serverId, seriesId || '');
   },
 
   loadTheme: () => localStorage.getItem(KEYS.THEME) || 'auto',

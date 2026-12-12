@@ -1,6 +1,7 @@
 import { MonicaJsonClient } from './api.js';
 import { TimeSeriesChartController } from './chart.js';
 import {
+  formatRelTimeIfApplicable,
   formatUtcFull,
   PLOT_STYLES,
   POLL_INTERVAL_PRESETS,
@@ -154,9 +155,16 @@ async function connectToActiveServer() {
   state.scrubReadout = null;
   const setups = await store.loadServerSetups(srv);
   state.pointTables = setups.tables;
-  state.activeTableId = setups.tables[0]?.id || '';
+  const savedTableId = store.loadActiveTableId(srv.id);
+  state.activeTableId = setups.tables.some((t) => t.id === savedTableId)
+    ? savedTableId
+    : setups.tables[0]?.id || '';
+
   state.timeSeriesList = setups.graphs;
-  state.activeTimeSeriesId = setups.graphs[0]?.id || '';
+  const savedSeriesId = store.loadActiveTimeSeriesId(srv.id);
+  state.activeTimeSeriesId = setups.graphs.some((g) => g.id === savedSeriesId)
+    ? savedSeriesId
+    : setups.graphs[0]?.id || '';
   updateTopBar();
   render();
 
@@ -437,7 +445,8 @@ function renderTablesTab() {
               return `<td class="cell-val cell-stale">?</td>`;
             }
             const cls = sample.isAlarm ? 'cell-val cell-alarm' : 'cell-val';
-            return `<td class="${cls}">${escapeHtml(sample.rawValue)}</td>`;
+            const displayVal = formatRelTimeIfApplicable(sample.rawValue);
+            return `<td class="${cls}">${escapeHtml(displayVal)}</td>`;
           })
           .join('');
         const label = description || pt;
@@ -497,6 +506,7 @@ function renderTablesTab() {
   tableSelect?.addEventListener('change', (e) => {
     state.dropdownOpen = false;
     state.activeTableId = e.target.value;
+    store.saveActiveTableId(state.activeServerId, state.activeTableId);
     pollActiveTable();
     render();
   });
@@ -531,6 +541,7 @@ function renderTablesTab() {
     state.pointTables = state.pointTables.filter((t) => t.id !== active.id);
     state.activeTableId = state.pointTables[0]?.id || '';
     store.savePointTables(state.activeServerId, state.pointTables);
+    store.saveActiveTableId(state.activeServerId, state.activeTableId);
     render();
   });
 }
@@ -624,6 +635,7 @@ function renderGraphsTab() {
   seriesSelect?.addEventListener('change', (e) => {
     state.dropdownOpen = false;
     state.activeTimeSeriesId = e.target.value;
+    store.saveActiveTimeSeriesId(state.activeServerId, state.activeTimeSeriesId);
     state.scrubReadout = null;
     loadActiveTimeSeries();
     render();
@@ -672,6 +684,7 @@ function renderGraphsTab() {
     state.timeSeriesList = state.timeSeriesList.filter((s) => s.id !== active.id);
     state.activeTimeSeriesId = state.timeSeriesList[0]?.id || '';
     store.saveTimeSeries(state.activeServerId, state.timeSeriesList);
+    store.saveActiveTimeSeriesId(state.activeServerId, state.activeTimeSeriesId);
     loadActiveTimeSeries();
     render();
   });
@@ -797,6 +810,7 @@ function plotPointsAsNewGraph(title, pointNames) {
   state.timeSeriesList = [...state.timeSeriesList, newCfg];
   state.activeTimeSeriesId = newCfg.id;
   store.saveTimeSeries(state.activeServerId, state.timeSeriesList);
+  store.saveActiveTimeSeriesId(state.activeServerId, state.activeTimeSeriesId);
   setActiveTab('graphs');
   loadActiveTimeSeries();
 }
@@ -1073,6 +1087,7 @@ function showTableEditorModal(table) {
       : [...state.pointTables, updated];
     state.activeTableId = updated.id;
     store.savePointTables(state.activeServerId, state.pointTables);
+    store.saveActiveTableId(state.activeServerId, state.activeTableId);
     closeModal();
     pollActiveTable();
     render();
@@ -1115,6 +1130,7 @@ function showSeriesEditorModal(cfg) {
       : [...state.timeSeriesList, updated];
     state.activeTimeSeriesId = updated.id;
     store.saveTimeSeries(state.activeServerId, state.timeSeriesList);
+    store.saveActiveTimeSeriesId(state.activeServerId, state.activeTimeSeriesId);
     closeModal();
     loadActiveTimeSeries();
     render();
@@ -1150,6 +1166,7 @@ function showAddPointToTableModal(pointName, sources) {
       });
       state.activeTableId = id;
       store.savePointTables(state.activeServerId, state.pointTables);
+      store.saveActiveTableId(state.activeServerId, state.activeTableId);
       closeModal();
       setActiveTab('tables');
       pollActiveTable();
@@ -1166,6 +1183,7 @@ function showAddPointToTableModal(pointName, sources) {
     state.pointTables = [...state.pointTables, newTbl];
     state.activeTableId = newTbl.id;
     store.savePointTables(state.activeServerId, state.pointTables);
+    store.saveActiveTableId(state.activeServerId, state.activeTableId);
     closeModal();
     setActiveTab('tables');
     pollActiveTable();
