@@ -96,13 +96,18 @@ export class MonicaJsonClient {
       const raw = row.value !== undefined && row.value !== null ? String(row.value) : '?';
       const ts = Number(row.time) || 0;
       const isMissing = raw === '?' || ts <= 0;
+      const isOk =
+        row.errorState === undefined || row.errorState === null
+          ? true
+          : parseBool(row.errorState);
       out[name] = {
         pointName: name,
         timestampMillis: ts,
         rawValue: raw,
         numericValue: parseNumericValue(raw),
         units: metadataCache[name]?.units || '',
-        isAlarm: parseBool(row.errorState),
+        // monpoll2 reports okBool (true = good state, false = bad/alarm state)
+        isAlarm: !isOk,
         isMissing
       };
     }
