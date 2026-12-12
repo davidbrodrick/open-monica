@@ -1,6 +1,5 @@
 import { MonicaJsonClient } from './api.js';
 import { TimeSeriesChartController } from './chart.js';
-import { DemoMonicaDataSource } from './demo.js';
 import {
   formatUtcFull,
   PLOT_STYLES,
@@ -10,7 +9,7 @@ import {
   TIME_SPAN_PRESETS
 } from './models.js';
 import { buildPointTree, flattenTree, groupPoints } from './pointTree.js';
-import { store } from './store.js';
+import { DEFAULT_GATEWAY_URL, store } from './store.js';
 
 // Register Service Worker for offline shell & PWA installability
 if ('serviceWorker' in navigator) {
@@ -154,9 +153,10 @@ async function connectToActiveServer() {
   updateTopBar();
   if (state.activeTab === 'servers') render();
 
-  dataSource = srv.isDemo
-    ? new DemoMonicaDataSource()
-    : new MonicaJsonClient(srv.gatewayUrl || '/cgi-bin/monicainterface_json.pl', srv.serverHost);
+  dataSource = new MonicaJsonClient(
+    srv.gatewayUrl || DEFAULT_GATEWAY_URL,
+    srv.serverHost
+  );
 
   try {
     const names = await dataSource.connect();
@@ -711,16 +711,12 @@ function renderServersTab() {
       return `<div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:10px; ${isSelected ? 'border-color:var(--primary)' : ''}">
         <div style="min-width:0; cursor:pointer; flex:1" data-select-server="${escapeHtml(s.id)}">
           <div style="font-weight:700">${escapeHtml(s.name)} ${isSelected ? '✓' : ''}</div>
-          <div class="meta-text mono">${s.isDemo ? 'Built-in Demo Simulator' : `${escapeHtml(s.serverHost)} → ${escapeHtml(s.gatewayUrl)}`}</div>
+          <div class="meta-text mono">${escapeHtml(s.serverHost)} → ${escapeHtml(s.gatewayUrl || DEFAULT_GATEWAY_URL)}</div>
         </div>
-        ${
-          !s.isDemo
-            ? `<div class="toolbar-group">
-                <button class="btn small" data-edit-server="${escapeHtml(s.id)}">Edit</button>
-                ${state.servers.length > 1 ? `<button class="btn small danger" data-del-server="${escapeHtml(s.id)}">Delete</button>` : ''}
-              </div>`
-            : ''
-        }
+        <div class="toolbar-group">
+          <button class="btn small" data-edit-server="${escapeHtml(s.id)}">Edit</button>
+          ${state.servers.length > 1 ? `<button class="btn small danger" data-del-server="${escapeHtml(s.id)}">Delete</button>` : ''}
+        </div>
       </div>`;
     })
     .join('');
@@ -965,7 +961,7 @@ function showServerEditorModal(existing) {
     </div>
     <div>
       <label class="field-label">Apache CGI Gateway URL</label>
-      <input id="srv-gateway" class="input mono" value="${escapeHtml(existing?.gatewayUrl || '/cgi-bin/monicainterface_json.pl')}" />
+      <input id="srv-gateway" class="input mono" value="${escapeHtml(existing?.gatewayUrl || DEFAULT_GATEWAY_URL)}" />
     </div>
     <div class="modal-actions">
       <button id="srv-cancel" class="btn">Cancel</button>
@@ -976,9 +972,9 @@ function showServerEditorModal(existing) {
   document.getElementById('srv-save').addEventListener('click', () => {
     const serverHost = document.getElementById('srv-host').value.trim() || 'localhost';
     const name = document.getElementById('srv-name').value.trim() || serverHost;
-    const gatewayUrl = document.getElementById('srv-gateway').value.trim() || '/cgi-bin/monicainterface_json.pl';
+    const gatewayUrl = document.getElementById('srv-gateway').value.trim() || DEFAULT_GATEWAY_URL;
     if (isNew) {
-      const srv = { id: shortId('srv'), name, serverHost, gatewayUrl, isDemo: false };
+      const srv = { id: shortId('srv'), name, serverHost, gatewayUrl };
       state.servers = [...state.servers, srv];
       state.activeServerId = srv.id;
       store.saveActiveServerId(srv.id);

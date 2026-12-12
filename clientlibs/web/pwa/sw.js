@@ -1,4 +1,4 @@
-const CACHE_NAME = 'monica-pwa-v1';
+const CACHE_NAME = 'monica-pwa-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -8,7 +8,6 @@ const APP_SHELL = [
   './js/app.js',
   './js/api.js',
   './js/chart.js',
-  './js/demo.js',
   './js/models.js',
   './js/pointTree.js',
   './js/store.js'

@@ -1,4 +1,5 @@
-export const DEFAULT_DEMO_ID = 'demo-atca';
+export const DEFAULT_SERVER_ID = 'atca';
+export const DEFAULT_GATEWAY_URL = '/cgi-bin/obstools/web_monica/monicainterface_json.pl';
 
 const KEYS = {
   SERVERS: 'monica_pwa_servers_v1',
@@ -11,18 +12,22 @@ const KEYS = {
 export function defaultServers() {
   return [
     {
-      id: DEFAULT_DEMO_ID,
-      name: 'Simulated ATCA Observatory (Demo)',
-      serverHost: 'demo.local',
-      gatewayUrl: '/cgi-bin/monicainterface_json.pl',
-      isDemo: true
+      id: 'atca',
+      name: 'ATCA',
+      serverHost: 'monhost-nar.atnf.csiro.au',
+      gatewayUrl: DEFAULT_GATEWAY_URL
     },
     {
-      id: 'apache-monica',
-      name: 'Observatory MoniCA (Apache CGI)',
-      serverHost: 'localhost',
-      gatewayUrl: '/cgi-bin/monicainterface_json.pl',
-      isDemo: false
+      id: 'mopra',
+      name: 'Mopra',
+      serverHost: 'monhost-mop.atnf.csiro.au',
+      gatewayUrl: DEFAULT_GATEWAY_URL
+    },
+    {
+      id: 'parkes',
+      name: 'Parkes',
+      serverHost: 'monhost-pks.atnf.csiro.au',
+      gatewayUrl: DEFAULT_GATEWAY_URL
     }
   ];
 }
@@ -116,7 +121,7 @@ export const store = {
   loadServers: () => readJson(KEYS.SERVERS, defaultServers),
   saveServers: (servers) => localStorage.setItem(KEYS.SERVERS, JSON.stringify(servers)),
 
-  loadActiveServerId: () => localStorage.getItem(KEYS.ACTIVE_SERVER) || DEFAULT_DEMO_ID,
+  loadActiveServerId: () => localStorage.getItem(KEYS.ACTIVE_SERVER) || DEFAULT_SERVER_ID,
   saveActiveServerId: (id) => localStorage.setItem(KEYS.ACTIVE_SERVER, id),
 
   loadPointTables: () => readJson(KEYS.TABLES, defaultPointTables),
