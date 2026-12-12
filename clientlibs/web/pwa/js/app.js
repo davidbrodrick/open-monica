@@ -36,7 +36,7 @@ const state = {
   activeTableId: '',
   tableSamples: {},
   tableLastUpdatedMs: 0,
-  tablePollIntervalMs: 2000,
+  tablePollIntervalMs: 10000,
   tablePolling: false,
   tableError: null,
 
@@ -204,7 +204,7 @@ function startPolling() {
     if (active && active.isLive && state.activeTab === 'graphs') {
       loadActiveTimeSeries(true);
     }
-  }, 5000);
+  }, 10000);
 
   pollAlarms();
   alarmPollTimer = setInterval(pollAlarms, 10000);

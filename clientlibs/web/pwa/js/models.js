@@ -24,10 +24,10 @@ export const TIME_SPAN_PRESETS = [
 ];
 
 export const POLL_INTERVAL_PRESETS = [
-  { label: '1s', ms: 1000 },
-  { label: '2s', ms: 2000 },
   { label: '5s', ms: 5000 },
-  { label: '10s', ms: 10000 }
+  { label: '10s', ms: 10000 },
+  { label: '20s', ms: 20000 },
+  { label: '30s', ms: 30000 }
 ];
 
 export function parseNumericValue(raw) {
