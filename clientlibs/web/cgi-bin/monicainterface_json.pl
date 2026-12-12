@@ -1,6 +1,6 @@
-#!/usr/bin/perl
+#!/usr/bin/perl -wT
 
-use lib '.';
+use lib '/var/www/vhosts/www.narrabri.atnf.csiro.au/cgi-bin/obstools';
 
 use strict;
 use CGI;
@@ -8,43 +8,58 @@ use ATNF::MoniCA;
 use Time::Local;
 use Astro::Time;
 use POSIX;
+use JSON;
+use Data::Dumper;
 use Scalar::Util qw(looks_like_number);
 
 my $in=CGI->new;
 
 my %input=$in->Vars;
 
-# start the HTML output
-print $in->header('text/json');
+# JBS 2023-10-11: altered script to sanitise all inputs for security.
+
+alarm(5);
+
+# start the JSON output
+print $in->header(-type => 'application/json', -charset => 'utf-8');
 
 #debugging
-#$input{"server"}="narrabri.ozforecast.com.au";
+#$input{"server"}="monhost-nar";
 
 # the input should contain the name of the server to connect to
-my $mon=monconnect($input{"server"});
+my $mon;
+my $asciiPort = &sanitise_input($input{"asciiPort"});
+my $server = &sanitise_input($input{"server"});
+if (defined $asciiPort) {
+    $mon=monconnect($server, $asciiPort);
+} else {
+    $mon=monconnect($server);
+}
 
-#if (!defined $mon){
-#    print "Could not connect to monitor host server ".$input{"server"};
-#    exit;
-#}
+if (!defined $mon){
+    print to_json({ "error" => "Could not connect to monitor host server $server" });
+    exit;
+}
 
 # do something now
-my $action=$input{"action"};
+my $action = &sanitise_input($input{"action"});
 
 # debugging
-#$action="names";
-#$input{"server"}="narrabri.ozforecast.com.au";
+#$action="points";
+#$input{"server"}="monhost-nar";
 #$input{"acknowledgements"}="site.test.alarm2\$false;joebloggs\$nopass";
 #$input{"points"}="site.environment.weather.BoxTemperature,2011-01-11:23:37:29,14400,200;site.environment.weather.BoxHumidity,-1,60,200".
 #    ";site.environment.weather.DewPoint,2011-01-01:00:01:00,5,200";
-#$input{"points"}="site.environment.weather.BoxHumidity;site.environment.weather.BoxTemperature;site.environment.weather.DewPoint;site.environment.weather.PrecipitableWater";
+#$input{"points"}="site.environment.weather.WindSpeed;ca01.servo.coords.AzSkyPos";
 
+my $JSONobject = {};
 if ($action eq "points"){
     # get a number of points
     # the calling routine should have sent us a string called "points"
     # that is a semi-colon separated list of the points they want
-    my @required_points=split(/\;/,$input{"points"});
-
+    my $points = &sanitise_input($input{"points"});
+    my @required_points=split(/\;/,$points);
+    
     # search through the required points for those with the characters
     # ...TD or ...TS at the end - ...TD says the user wants the time returned
     # as a number, while ...TS means return the time as a string
@@ -60,49 +75,58 @@ if ($action eq "points"){
 	    $time_format[$i] = 1;
 	}
     }
-
+    
     # get the points
     my @point_vals=monpoll2($mon,@required_points);
-
-    print "{ pointData: [";
+    
+#    print "{ \"pointData\": [";
+    $JSONobject->{"pointData"} = [];
     # print back the points
     for (my $i=0;$i<=$#point_vals;$i++){
 #	$point_vals[$i]->val=~s/\'/\\\'/g;
-	if ($i>0){
-	    print ",\n";
-	}
+#	if ($i>0){
+#	    print ",\n";
+#	}
 	my $thisvalue=$point_vals[$i]->val;
-	if ($thisvalue=~/\'/){
-	    $thisvalue=~s/\'/\\'/g;
-	}
-	if ($thisvalue=~/\"/) {
-	    $thisvalue =~ s/\"/\\"/g;
-	}
-	print "{ pointName: \"".$point_vals[$i]->point."\",";
+#	if ($thisvalue=~/\'/){
+#	    $thisvalue=~s/\'/\\'/g;
+#	}
+#	if ($thisvalue=~/\"/) {
+#	    $thisvalue =~ s/\"/\\"/g;
+#	}
+#	print "{ \"pointName\": \"".$point_vals[$i]->point."\",";
+	my $pointDetail = { "pointName" => $point_vals[$i]->point };
 	if ($time_format[$i] == 0) {
-	    print " time: \"".bat2cal($point_vals[$i]->bat,0)."\",";
+#	    print " \"time\": \"".bat2cal($point_vals[$i]->bat,0)."\",";
+	    $pointDetail->{"time"} = bat2cal($point_vals[$i]->bat,0);
 	} elsif ($time_format[$i] == 1) {
-	    print " time: ".(bat2unixtime($point_vals[$i]->bat)*1000).",";
+#	    print " \"time\": ".(bat2unixtime($point_vals[$i]->bat)*1000).",";
+	    $pointDetail->{"time"} = bat2unixtime($point_vals[$i]->bat)*1000;
 	}
 	my $estate = (($point_vals[$i]->errorstate ne "true") &&
 		      ($point_vals[$i]->errorstate ne "false")) ? 
 		      "false" : $point_vals[$i]->errorstate;
-	if (looks_like_number($thisvalue)) {
-	    print " value: ".$thisvalue.",";
-	} else {
-	    print " value: \"".$thisvalue."\",";
-	}
-	print " errorState: ".$estate." }";
-#	print $point_vals[$i]->point." ".bat2cal($point_vals[$i]->bat,0)." ".
-#	$point_vals[$i]->val.
-#	" ".$point_vals[$i]->errorstate."\n";
+#	if (looks_like_number($thisvalue)) {
+#	    print " \"value\": ".$thisvalue.",";
+#	} else {
+#	    print " \"value\": \"".$thisvalue."\",";
+#	}
+	$pointDetail->{"value"} = $thisvalue;
+	$pointDetail->{"errorState"} = ($estate eq "true") ? JSON::true : JSON::false;
+##	print $point_vals[$i]->point." ".bat2cal($point_vals[$i]->bat,0)." ".
+##	$point_vals[$i]->val.
+##	" ".$point_vals[$i]->errorstate."\n";
+	push @{$JSONobject->{"pointData"}}, $pointDetail;
     }
-    print "]}";
+#    print Dumper $JSONobject;
+#    print "]}";
+    print to_json($JSONobject);
+    print "\n";
 } elsif ($action eq "names"){
     # get a list of all the available monitoring points
     my @monitoring_points=monnames($mon);
 
-    print "{ monitoringPointNames: [";
+    print "{ \"monitoringPointNames\": [";
     # print them all
     for (my $i=0;$i<=$#monitoring_points;$i++){
 	if ($i>0){
@@ -114,29 +138,30 @@ if ($action eq "points"){
 
 } elsif ($action eq "descriptions"){
     # get the details for the supplied monitoring points
-    my @required_points=split(/\;/,$input{"points"});
+    my $points = &sanitise_input($input{"points"});
+    my @required_points=split(/\;/,$points);
     
     # get the descriptions
     my @point_descriptions=mondetails($mon,@required_points);
 
-    print "{ data: [";
-    # print back the descriptions
+    my @desc_list;
     for (my $i=0;$i<=$#point_descriptions;$i++){
-	if ($i>0){
-	    print ",\n";
-	}
-	print "{ pointName: \"".$point_descriptions[$i]->point."\",".
-	    " updateTime: ".(($point_descriptions[$i]->updatetime ne "") ?
-	    $point_descriptions[$i]->updatetime : "10.0").",".
-	    " units: \"".$point_descriptions[$i]->units."\",".
-	    " description: \"".$point_descriptions[$i]->description."\" }";
+	my $utime = ($point_descriptions[$i]->updatetime ne "") ?
+	    $point_descriptions[$i]->updatetime + 0 : 10.0;
+	push @desc_list, {
+	    "pointName"   => $point_descriptions[$i]->point,
+	    "updateTime"  => $utime,
+	    "units"       => $point_descriptions[$i]->units,
+	    "description" => $point_descriptions[$i]->description
+	};
     }
-    print "]}";
+    print to_json({ "data" => \@desc_list });
 } elsif ($action eq "intervals"){
     # get info for all the supplied points between the specified points
     
     # split the points up
-    my @point_infos=split(/\;/,$input{"points"});
+    my $points = &sanitise_input($input{"points"});
+    my @point_infos=split(/\;/,$points);
 
     print "{ \"intervalData\": [";
     # each point will be "pointname,starttime,interval"
@@ -186,7 +211,7 @@ if ($action eq "points"){
 		    $tval=~s/[\'\x{00b0}]/\:/g;
 		    $tval=~s/\"//g;
 		    print "[".(bat2unixtime($point_timevals[$j]->bat)*1000).",";
-		    if ($tval=~/\:/ || $tval=~/[\p{L}]+/ ||
+		    if ($tval=~/\:/ || $tval=~/[A-Za-z]+/ ||
 			!looks_like_number($tval)){
 			print "\"".$tval."\"";
 		    } else {
@@ -245,8 +270,8 @@ if ($action eq "points"){
     print "]}";
 } elsif ($action eq "webvis"){
     # for web vis, we need to get a specific time period
-    my $starttime=$input{"starttime"};
-    my $duration=$input{"duration"};
+    my $starttime = &sanitise_input($input{"starttime"});
+    my $duration = &sanitise_input($input{"duration"});
 
     # the points we get straight up
 } elsif (($action eq "alarms") ||
@@ -259,38 +284,38 @@ if ($action eq "points"){
         @alarms = monallalarms($mon);
     }
 
-    # Output some JSON.
-    print "{ alarmStates: [";
+    # Output JSON using to_json so guidance/strings are properly escaped.
+    my @alarm_list;
     for (my $i=0;$i<=$#alarms;$i++) {
-        if ($i>0) {
-            print ",";
-        }
-        print "{ pointName: \"".$alarms[$i]->point."\",".
-            "priority: ".$alarms[$i]->priority.",".
-            "isAlarmed: ".$alarms[$i]->alarm.",".
-            "acknowledged: ".$alarms[$i]->acknowledged.",".
-            "acknowledgedBy: \"".$alarms[$i]->acknowledgedby."\",".
-            "acknowledgedAt: \"".bat2cal($alarms[$i]->acknowledgedat)."\",".
-            "shelved: ".$alarms[$i]->shelved.",".
-            "shelvedBy: \"".$alarms[$i]->shelvedby."\",".
-            "shelvedAt: \"".bat2cal($alarms[$i]->shelvedat)."\",".
-            "guidance: \"".$alarms[$i]->guidance."\" }";
+        push @alarm_list, {
+            "pointName"      => $alarms[$i]->point,
+            "priority"       => ($alarms[$i]->priority + 0),
+            "isAlarmed"      => ($alarms[$i]->alarm eq "true" || $alarms[$i]->alarm eq "1") ? JSON::true : JSON::false,
+            "acknowledged"   => ($alarms[$i]->acknowledged eq "true" || $alarms[$i]->acknowledged eq "1") ? JSON::true : JSON::false,
+            "acknowledgedBy" => $alarms[$i]->acknowledgedby,
+            "acknowledgedAt" => bat2cal($alarms[$i]->acknowledgedat),
+            "shelved"        => ($alarms[$i]->shelved eq "true" || $alarms[$i]->shelved eq "1") ? JSON::true : JSON::false,
+            "shelvedBy"      => $alarms[$i]->shelvedby,
+            "shelvedAt"      => bat2cal($alarms[$i]->shelvedat),
+            "guidance"       => $alarms[$i]->guidance
+        };
     }
-    print "]}";
+    print to_json({ "alarmStates" => \@alarm_list });
 } elsif ($action eq "alarmack") {
     # Acknowledge one or more alarms.
     # The calling routine should have sent us a string called "acknowledgements".
     # This string is a semi-colon separated list of the acknowledgements to make.
-    # Each acknowledgement is a $-separated list of point$value.
-    # After the last ; should be the user and password, separated by $.
-    my @ackalarms = split(/\;/, $input{'acknowledgements'});
+    # Each acknowledgement is a :-separated list of point$value.
+    # After the last ; should be the user and password, separated by :.
+    my $acknowledgements = &santise_input($input{'acknowledgements'});
+    my @ackalarms = split(/\;/, $acknowledgements);
 
     my $userpass = pop @ackalarms;
-    my ($user,$pass) = split(/\$/,$userpass);
+    my ($user,$pass) = split(/\:/,$userpass);
 
     my @alarmhashes;
     for (my $i=0;$i<=$#ackalarms;$i++) {
-        my @aels = split(/\$/,$ackalarms[$i]);
+        my @aels = split(/\:/,$ackalarms[$i]);
         push @alarmhashes, {
             'point' => $aels[0],
             'value' => $aels[1]
@@ -313,16 +338,17 @@ if ($action eq "points"){
     # Shelve one or more alarms.
     # The calling routine should have sent us a string called "shelves".
     # This string is a semi-colon separated list of the shelves to make.
-    # Each shelve is a $-separated list of point$value.
-    # After the last ; should be the user and password, separated by $.
-    my @shelvealarms = split(/\;/, $input{'shelves'});
+    # Each shelve is a :-separated list of point$value.
+    # After the last ; should be the user and password, separated by :.
+    my $shelves = &sanitise_input($input{'shelves'});
+    my @shelvealarms = split(/\;/, $shelves);
 
     my $userpass = pop @shelvealarms;
-    my ($user,$pass) = split(/\$/,$userpass);
+    my ($user,$pass) = split(/\:/,$userpass);
 
     my @alarmhashes;
     for (my $i=0;$i<=$#shelvealarms;$i++) {
-        my @aels = split(/\$/,$shelvealarms[$i]);
+        my @aels = split(/\:/,$shelvealarms[$i]);
         push @alarmhashes, {
             'point' => $aels[0],
             'value' => $aels[1]
@@ -345,16 +371,19 @@ if ($action eq "points"){
     # Set a number of points.
     # The calling routine should have sent us a string called "settings".
     # This string is a semi-colon separated list of the settings to make.
-    # Each setting is a $-separated list of point$value$type.
-    # After the last ; should be the user and password, separated by $.
-    my @setels=split(/\;/,$input{"settings"});
+    # Each setting is a :-separated list of point:value:type.
+    # After the last ; should be the user and password, separated by :.
+
+    return;
+    my $settings = &sanitise_input($input{"settings"});
+    my @setels=split(/\;/,$settings);
     
     my $userpass=pop @setels;
-    my ($user,$pass)=split(/\$/,$userpass);
+    my ($user,$pass)=split(/\:/,$userpass);
     
     my @setpoints;
     for (my $i=0;$i<=$#setels;$i++) {
-	my @pels = split(/\$/,$setels[$i]);
+	my @pels = split(/\:/,$setels[$i]);
 	my $ns = new MonSetPoint({
 	    point => $pels[0],
 	    val => $pels[1],
@@ -395,3 +424,44 @@ if ($action eq "points"){
 #monclose($mon);
 exit;
 
+$SIG{ALRM} = sub {
+	exit;
+};
+
+# A routine to ensure that we don't end up executing commands
+# passed in by a malicious user.
+sub sanitise_input {
+    my $u = shift;
+
+    if (!defined $u) {
+	return "";
+    }
+    
+    # We make sure bad characters don't get in here.
+    my $goodchars = qr/[a-zA-Z0-9\:\;\+\-\_\,\.]+/;
+    my $badchars = qr/[^a-zA-Z0-9\:\;\+\-\_\,\.]/;
+
+    $u =~ s/$badchars//g;
+
+    my $c = "";
+    
+    if ($u =~ /($goodchars)/) {
+	$c = $1;
+    }
+
+    return $c;
+}
+
+sub sanitise_numeric_input {
+    my $n = shift;
+
+    # First, sanitise like before.
+    my $u = &sanitise_input($n);
+
+    # Now ensure it is a number.
+    if ($u =~ /^(\d+)$/) {
+	$u = $1 + 0;
+    }
+
+    return $u;
+}

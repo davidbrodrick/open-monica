@@ -1,0 +1,19 @@
+{
+  "name": "MoniCA Observatory Monitor",
+  "short_name": "MoniCA",
+  "description": "Monitor and Control System for ATCA and open-monica servers",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

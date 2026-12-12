@@ -1,0 +1,999 @@
+import { MonicaJsonClient } from './api.js';
+import { TimeSeriesChartController } from './chart.js';
+import { DemoMonicaDataSource } from './demo.js';
+import {
+  formatUtcFull,
+  PLOT_STYLES,
+  POLL_INTERVAL_PRESETS,
+  SERIES_PALETTE,
+  shortId,
+  TIME_SPAN_PRESETS
+} from './models.js';
+import { buildPointTree, flattenTree, groupPoints } from './pointTree.js';
+import { store } from './store.js';
+
+// Register Service Worker for offline shell & PWA installability
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+const state = {
+  activeTab: 'tables',
+  servers: store.loadServers(),
+  activeServerId: store.loadActiveServerId(),
+  connectionStatus: 'disconnected', // disconnected | connecting | connected | error
+  connectionError: null,
+
+  allPointNames: [],
+  metadataCache: {},
+  activeAlarms: [],
+
+  pointTables: store.loadPointTables(),
+  activeTableId: '',
+  tableSamples: {},
+  tableLastUpdatedMs: 0,
+  tablePollIntervalMs: 2000,
+
+  timeSeriesList: store.loadTimeSeries(),
+  activeTimeSeriesId: '',
+  seriesData: {},
+  seriesLoading: false,
+  seriesError: null,
+  seriesLastUpdatedMs: 0,
+  scrubReadout: null,
+
+  pointQuery: '',
+  expandedPaths: new Set(),
+
+  theme: store.loadTheme()
+};
+
+state.activeTableId = state.pointTables[0]?.id || '';
+state.activeTimeSeriesId = state.timeSeriesList[0]?.id || '';
+
+let dataSource = null;
+let tablePollTimer = null;
+let seriesPollTimer = null;
+let alarmPollTimer = null;
+let chartController = null;
+
+const mainEl = document.getElementById('main-content');
+const statusDotEl = document.getElementById('status-dot');
+const activeServerNameEl = document.getElementById('active-server-name');
+const alarmBadgeBtn = document.getElementById('alarm-badge-btn');
+const alarmBadgeCount = document.getElementById('alarm-badge-count');
+const themeToggleBtn = document.getElementById('theme-toggle-btn');
+const modalBackdrop = document.getElementById('modal-backdrop');
+const modalCard = document.getElementById('modal-card');
+
+function getActiveServer() {
+  return state.servers.find((s) => s.id === state.activeServerId) || state.servers[0] || null;
+}
+
+function getActiveTable() {
+  return state.pointTables.find((t) => t.id === state.activeTableId) || state.pointTables[0] || null;
+}
+
+function getActiveTimeSeries() {
+  return state.timeSeriesList.find((t) => t.id === state.activeTimeSeriesId) || state.timeSeriesList[0] || null;
+}
+
+function applyTheme() {
+  if (state.theme === 'light' || state.theme === 'dark') {
+    document.documentElement.setAttribute('data-theme', state.theme);
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+}
+
+themeToggleBtn.addEventListener('click', () => {
+  const next = state.theme === 'dark' ? 'light' : 'dark';
+  state.theme = next;
+  store.saveTheme(next);
+  applyTheme();
+  if (chartController) chartController.draw();
+});
+
+alarmBadgeBtn.addEventListener('click', () => {
+  setActiveTab('points');
+});
+
+document.querySelectorAll('.nav-item').forEach((btn) => {
+  btn.addEventListener('click', () => setActiveTab(btn.dataset.tab));
+});
+
+modalBackdrop.addEventListener('click', (e) => {
+  if (e.target === modalBackdrop) closeModal();
+});
+
+function setActiveTab(tab) {
+  state.activeTab = tab;
+  document.querySelectorAll('.nav-item').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === tab);
+  });
+  render();
+}
+
+function updateTopBar() {
+  const srv = getActiveServer();
+  statusDotEl.className = `status-dot ${state.connectionStatus}`;
+  activeServerNameEl.textContent = srv ? srv.name : 'No Server';
+  if (state.activeAlarms.length > 0) {
+    alarmBadgeBtn.classList.remove('hidden');
+    alarmBadgeCount.textContent = String(state.activeAlarms.length);
+  } else {
+    alarmBadgeBtn.classList.add('hidden');
+  }
+}
+
+function stopPolling() {
+  clearInterval(tablePollTimer);
+  clearInterval(seriesPollTimer);
+  clearInterval(alarmPollTimer);
+  tablePollTimer = null;
+  seriesPollTimer = null;
+  alarmPollTimer = null;
+}
+
+async function connectToActiveServer() {
+  stopPolling();
+  if (dataSource) {
+    await dataSource.disconnect().catch(() => {});
+  }
+  const srv = getActiveServer();
+  if (!srv) {
+    state.connectionStatus = 'disconnected';
+    render();
+    return;
+  }
+
+  state.connectionStatus = 'connecting';
+  state.connectionError = null;
+  updateTopBar();
+  if (state.activeTab === 'servers') render();
+
+  dataSource = srv.isDemo
+    ? new DemoMonicaDataSource()
+    : new MonicaJsonClient(srv.gatewayUrl || '/cgi-bin/monicainterface_json.pl', srv.serverHost);
+
+  try {
+    const names = await dataSource.connect();
+    state.allPointNames = names;
+    state.connectionStatus = 'connected';
+    state.connectionError = null;
+    updateTopBar();
+    render();
+
+    startPolling();
+  } catch (err) {
+    state.connectionStatus = 'error';
+    state.connectionError = err?.message || 'Connection failed';
+    updateTopBar();
+    render();
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  pollActiveTable();
+  tablePollTimer = setInterval(pollActiveTable, state.tablePollIntervalMs);
+
+  loadActiveTimeSeries();
+  seriesPollTimer = setInterval(() => {
+    const active = getActiveTimeSeries();
+    if (active && active.isLive && state.activeTab === 'graphs') {
+      loadActiveTimeSeries(true);
+    }
+  }, 5000);
+
+  pollAlarms();
+  alarmPollTimer = setInterval(pollAlarms, 10000);
+}
+
+async function ensureMetadata(pointNames) {
+  if (!dataSource) return;
+  const missing = pointNames.filter((p) => !state.metadataCache[p]);
+  if (missing.length === 0) return;
+  try {
+    const details = await dataSource.fetchDetails(missing);
+    Object.assign(state.metadataCache, details);
+  } catch (_) {
+    // Non-fatal
+  }
+}
+
+async function pollActiveTable() {
+  if (!dataSource || state.connectionStatus !== 'connected') return;
+  const table = getActiveTable();
+  if (!table) return;
+
+  const fullPoints = [];
+  for (const pt of table.points) {
+    if (pt === '-') continue;
+    for (const src of table.sources) {
+      if ((table.hiddenSources || []).includes(src)) continue;
+      fullPoints.push(`${src}.${pt}`);
+    }
+  }
+  if (fullPoints.length === 0) return;
+
+  try {
+    await ensureMetadata(fullPoints);
+    const samples = await dataSource.poll2(fullPoints, state.metadataCache);
+    state.tableSamples = { ...state.tableSamples, ...samples };
+    state.tableLastUpdatedMs = Date.now();
+    if (state.activeTab === 'tables') render();
+  } catch (err) {
+    state.connectionError = err?.message || 'Poll failed';
+  }
+}
+
+async function loadActiveTimeSeries(silent = false) {
+  if (!dataSource || state.connectionStatus !== 'connected') return;
+  const cfg = getActiveTimeSeries();
+  if (!cfg || cfg.pointNames.length === 0) return;
+
+  if (!silent) {
+    state.seriesLoading = true;
+    state.seriesError = null;
+    if (state.activeTab === 'graphs') render();
+  }
+
+  try {
+    const nextData = {};
+    await Promise.all(
+      cfg.pointNames.map(async (pt) => {
+        if (!cfg.isLive && cfg.customStartMillis && cfg.customEndMillis) {
+          nextData[pt] = await dataSource.fetchBetween(pt, cfg.customStartMillis, cfg.customEndMillis);
+        } else {
+          nextData[pt] = await dataSource.fetchSince(pt, 0, cfg.spanMillis);
+        }
+      })
+    );
+    state.seriesData = nextData;
+    state.seriesLoading = false;
+    state.seriesLastUpdatedMs = Date.now();
+    if (state.activeTab === 'graphs') {
+      if (chartController) {
+        chartController.setData(cfg, state.seriesData);
+      } else {
+        render();
+      }
+    }
+  } catch (err) {
+    state.seriesLoading = false;
+    state.seriesError = err?.message || 'Failed to load series';
+    if (state.activeTab === 'graphs') render();
+  }
+}
+
+async function pollAlarms() {
+  if (!dataSource || state.connectionStatus !== 'connected') return;
+  try {
+    state.activeAlarms = await dataSource.fetchAlarms();
+    updateTopBar();
+    if (state.activeTab === 'points') render();
+  } catch (_) {
+    // Non-fatal
+  }
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function render() {
+  updateTopBar();
+
+  if (state.activeTab !== 'graphs' && chartController) {
+    chartController.destroy();
+    chartController = null;
+  }
+
+  switch (state.activeTab) {
+    case 'tables':
+      renderTablesTab();
+      break;
+    case 'graphs':
+      renderGraphsTab();
+      break;
+    case 'points':
+      renderPointsTab();
+      break;
+    case 'servers':
+      renderServersTab();
+      break;
+  }
+}
+
+function renderTablesTab() {
+  const active = getActiveTable();
+  const chipsHtml = state.pointTables
+    .map(
+      (t) =>
+        `<button class="chip ${t.id === active?.id ? 'selected' : ''}" data-select-table="${escapeHtml(t.id)}">${escapeHtml(t.title)}</button>`
+    )
+    .join('');
+
+  const pollChips = POLL_INTERVAL_PRESETS.map(
+    (p) =>
+      `<button class="chip ${p.ms === state.tablePollIntervalMs ? 'selected' : ''}" data-poll-ms="${p.ms}">${p.label}</button>`
+  ).join('');
+
+  let tableHtml = '<div class="card meta-text">No Point Table selected.</div>';
+  if (active) {
+    const visibleSources = active.sources.filter((s) => !(active.hiddenSources || []).includes(s));
+    const headCols = visibleSources.map((s) => `<th>${escapeHtml(s)}</th>`).join('');
+    const rowsHtml = active.points
+      .map((pt) => {
+        if (pt === '-') {
+          return `<tr class="spacer-row"><td colspan="${visibleSources.length + 2}"></td></tr>`;
+        }
+        let units = '';
+        const cells = visibleSources
+          .map((src) => {
+            const full = `${src}.${pt}`;
+            const sample = state.tableSamples[full];
+            if (!units && (sample?.units || state.metadataCache[full]?.units)) {
+              units = sample?.units || state.metadataCache[full]?.units || '';
+            }
+            if (!sample || sample.isMissing) {
+              return `<td class="cell-val cell-stale">?</td>`;
+            }
+            const cls = sample.isAlarm ? 'cell-val cell-alarm' : 'cell-val';
+            return `<td class="${cls}">${escapeHtml(sample.rawValue)}</td>`;
+          })
+          .join('');
+        return `<tr><td class="col-point" data-inspect-point="${escapeHtml(pt)}">${escapeHtml(pt)}</td>${cells}<td class="meta-text">${escapeHtml(units)}</td></tr>`;
+      })
+      .join('');
+
+    tableHtml = `
+      <div class="table-scroll">
+        <table class="monica-table">
+          <thead>
+            <tr>
+              <th class="col-point">Point</th>
+              ${headCols}
+              <th>Units</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  mainEl.innerHTML = `
+    <div class="chip-bar">
+      ${chipsHtml}
+      <button id="new-table-btn" class="btn small">+ Table</button>
+    </div>
+    <div class="toolbar">
+      <div class="toolbar-group">
+        ${pollChips}
+      </div>
+      <div class="toolbar-group">
+        <span class="meta-text">${state.tableLastUpdatedMs ? formatUtcFull(state.tableLastUpdatedMs) : 'Waiting...'}</span>
+        ${active ? `<button id="edit-table-btn" class="btn small">Edit</button>` : ''}
+        ${active && state.pointTables.length > 1 ? `<button id="del-table-btn" class="btn small danger">Delete</button>` : ''}
+      </div>
+    </div>
+    ${tableHtml}
+  `;
+
+  mainEl.querySelectorAll('[data-select-table]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.activeTableId = b.dataset.selectTable;
+      pollActiveTable();
+      render();
+    })
+  );
+  mainEl.querySelectorAll('[data-poll-ms]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.tablePollIntervalMs = Number(b.dataset.pollMs);
+      startPolling();
+      render();
+    })
+  );
+  mainEl.querySelectorAll('[data-inspect-point]').forEach((td) =>
+    td.addEventListener('click', () => {
+      const pt = td.dataset.inspectPoint;
+      const activeTbl = getActiveTable();
+      if (activeTbl) showPointInspectModal(pt, activeTbl.sources);
+    })
+  );
+  document.getElementById('new-table-btn')?.addEventListener('click', () => {
+    showTableEditorModal({
+      id: shortId('table'),
+      title: 'New Table',
+      sources: ['ca01', 'ca02'],
+      points: ['ant.az', 'ant.el'],
+      hiddenSources: []
+    });
+  });
+  document.getElementById('edit-table-btn')?.addEventListener('click', () => {
+    if (active) showTableEditorModal({ ...active });
+  });
+  document.getElementById('del-table-btn')?.addEventListener('click', () => {
+    if (!active || state.pointTables.length <= 1) return;
+    state.pointTables = state.pointTables.filter((t) => t.id !== active.id);
+    state.activeTableId = state.pointTables[0]?.id || '';
+    store.savePointTables(state.pointTables);
+    render();
+  });
+}
+
+function renderGraphsTab() {
+  const active = getActiveTimeSeries();
+  const chipsHtml = state.timeSeriesList
+    .map(
+      (cfg) =>
+        `<button class="chip ${cfg.id === active?.id ? 'selected' : ''}" data-select-series="${escapeHtml(cfg.id)}">${escapeHtml(cfg.title)}</button>`
+    )
+    .join('');
+
+  const spanHtml = TIME_SPAN_PRESETS.map(
+    (p) =>
+      `<button class="chip ${active?.spanMillis === p.ms ? 'selected' : ''}" data-span-ms="${p.ms}">${p.label}</button>`
+  ).join('');
+
+  const styleHtml = PLOT_STYLES.map(
+    (s) =>
+      `<button class="chip ${active?.plotStyle === s.id ? 'selected' : ''}" data-plot-style="${s.id}">${s.label}</button>`
+  ).join('');
+
+  const legendHtml = (active?.pointNames || [])
+    .map((pt, idx) => {
+      const color = SERIES_PALETTE[idx % SERIES_PALETTE.length];
+      return `<span class="legend-item"><span class="legend-swatch" style="background:${color}"></span>${escapeHtml(pt)}</span>`;
+    })
+    .join('');
+
+  const scrubHtml = state.scrubReadout
+    ? `<div class="scrub-banner">
+        <strong>${formatUtcFull(state.scrubReadout.timestampMillis)}</strong>
+        <div>${state.scrubReadout.values
+          .map(
+            (v) =>
+              `<span class="mono" style="margin-right:10px">${escapeHtml(v.pointName)}: <strong>${escapeHtml(v.sample ? v.sample.rawValue : '--')}</strong></span>`
+          )
+          .join('')}</div>
+      </div>`
+    : '';
+
+  mainEl.innerHTML = `
+    <div class="chip-bar">
+      ${chipsHtml}
+      <button id="new-series-btn" class="btn small">+ Graph</button>
+    </div>
+    ${
+      active
+        ? `
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button id="toggle-live-btn" class="btn small ${active.isLive ? 'primary' : ''}">${active.isLive ? '⏸ Live' : '▶ Paused'}</button>
+          <button id="refresh-series-btn" class="btn small">↻ Refresh</button>
+          <button id="toggle-zero-btn" class="chip ${active.includeZero ? 'selected' : ''}">0-base</button>
+        </div>
+        <div class="toolbar-group">
+          <button id="edit-series-btn" class="btn small">Edit</button>
+          ${state.timeSeriesList.length > 1 ? `<button id="del-series-btn" class="btn small danger">Delete</button>` : ''}
+        </div>
+      </div>
+      <div class="chip-bar">${spanHtml} ${styleHtml}</div>
+      ${scrubHtml}
+      <div class="chart-card">
+        ${state.seriesError ? `<div class="meta-text" style="color:var(--error)">${escapeHtml(state.seriesError)}</div>` : ''}
+        <div class="chart-canvas-wrap">
+          <canvas id="ts-canvas" class="chart-canvas"></canvas>
+        </div>
+        <div class="legend-list">${legendHtml}</div>
+      </div>
+    `
+        : '<div class="card meta-text">No Time Series configured.</div>'
+    }
+  `;
+
+  mainEl.querySelectorAll('[data-select-series]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.activeTimeSeriesId = b.dataset.selectSeries;
+      state.scrubReadout = null;
+      loadActiveTimeSeries();
+      render();
+    })
+  );
+  mainEl.querySelectorAll('[data-span-ms]').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (!active) return;
+      updateActiveSeries({ spanMillis: Number(b.dataset.spanMs), isLive: true });
+    })
+  );
+  mainEl.querySelectorAll('[data-plot-style]').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (!active) return;
+      updateActiveSeries({ plotStyle: b.dataset.plotStyle }, false);
+    })
+  );
+
+  document.getElementById('toggle-live-btn')?.addEventListener('click', () => {
+    if (active) updateActiveSeries({ isLive: !active.isLive });
+  });
+  document.getElementById('toggle-zero-btn')?.addEventListener('click', () => {
+    if (active) updateActiveSeries({ includeZero: !active.includeZero }, false);
+  });
+  document.getElementById('refresh-series-btn')?.addEventListener('click', () => loadActiveTimeSeries());
+  document.getElementById('new-series-btn')?.addEventListener('click', () => {
+    showSeriesEditorModal({
+      id: shortId('ts'),
+      title: 'New Graph',
+      pointNames: state.allPointNames.slice(0, 2),
+      spanMillis: 15 * 60 * 1000,
+      isLive: true,
+      autoScale: true,
+      includeZero: false,
+      manualMinY: null,
+      manualMaxY: null,
+      plotStyle: 'LINES',
+      yAxisLabel: '',
+      markers: []
+    });
+  });
+  document.getElementById('edit-series-btn')?.addEventListener('click', () => {
+    if (active) showSeriesEditorModal({ ...active });
+  });
+  document.getElementById('del-series-btn')?.addEventListener('click', () => {
+    if (!active || state.timeSeriesList.length <= 1) return;
+    state.timeSeriesList = state.timeSeriesList.filter((s) => s.id !== active.id);
+    state.activeTimeSeriesId = state.timeSeriesList[0]?.id || '';
+    store.saveTimeSeries(state.timeSeriesList);
+    loadActiveTimeSeries();
+    render();
+  });
+
+  const canvas = document.getElementById('ts-canvas');
+  if (canvas && active) {
+    chartController = new TimeSeriesChartController(canvas, (readout) => {
+      state.scrubReadout = readout;
+      const existing = mainEl.querySelector('.scrub-banner');
+      if (!readout && existing) existing.remove();
+      else if (readout) renderGraphsTab();
+    });
+    chartController.setData(active, state.seriesData);
+  }
+}
+
+function updateActiveSeries(patch, reload = true) {
+  const active = getActiveTimeSeries();
+  if (!active) return;
+  const updated = { ...active, ...patch };
+  state.timeSeriesList = state.timeSeriesList.map((s) => (s.id === updated.id ? updated : s));
+  store.saveTimeSeries(state.timeSeriesList);
+  if (reload) loadActiveTimeSeries();
+  render();
+}
+
+function renderPointsTab() {
+  const grouped = groupPoints(state.allPointNames);
+  const tree = buildPointTree(grouped, state.pointQuery);
+  const isSearching = state.pointQuery.trim().length > 0;
+  const rows = flattenTree(tree, state.expandedPaths, isSearching);
+
+  const alarmsBanner =
+    state.activeAlarms.length > 0
+      ? `<div class="card alarm-banner">
+          <strong>${state.activeAlarms.length} Active Alarm(s)</strong>
+          ${state.activeAlarms
+            .slice(0, 4)
+            .map((a) => `<div class="meta-text" style="color:inherit">${escapeHtml(a.summary)}</div>`)
+            .join('')}
+        </div>`
+      : '';
+
+  const rowsHtml = rows
+    .map(({ node, depth, hasChildren, expanded }) => {
+      const indent = 12 + depth * 18;
+      if (hasChildren) {
+        return `<div class="tree-row" style="padding-left:${indent}px" data-toggle-path="${escapeHtml(node.path)}">
+          <div class="tree-left">
+            <span>${expanded ? '▾' : '▸'}</span>
+            <span class="tree-label">${escapeHtml(node.segment)}</span>
+          </div>
+        </div>`;
+      }
+      const gp = node.leaf;
+      const fullList = gp ? gp.sources.map((s) => `${s}.${gp.pointName}`) : [node.path];
+      return `<div class="tree-row" style="padding-left:${indent}px">
+        <div class="tree-left">
+          <span class="tree-label">${escapeHtml(node.segment)}</span>
+          <span class="meta-text">(${gp ? gp.sources.length : 1})</span>
+        </div>
+        <div class="tree-actions">
+          <button class="btn small" data-plot-leaf="${escapeHtml(gp ? gp.pointName : node.path)}" data-leaf-sources="${escapeHtml((gp?.sources || []).join(','))}">Plot</button>
+          <button class="btn small" data-table-leaf="${escapeHtml(gp ? gp.pointName : node.path)}" data-leaf-sources="${escapeHtml((gp?.sources || []).join(','))}">+ Table</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  mainEl.innerHTML = `
+    ${alarmsBanner}
+    <div class="search-box">
+      <input id="point-search-input" class="input" type="search" placeholder="Filter ${state.allPointNames.length} points..." value="${escapeHtml(state.pointQuery)}" />
+    </div>
+    <div class="card" style="padding:0; overflow:hidden">
+      ${rowsHtml || '<div class="card meta-text" style="border:none">No matching points.</div>'}
+    </div>
+  `;
+
+  const searchInput = document.getElementById('point-search-input');
+  searchInput?.addEventListener('input', (e) => {
+    state.pointQuery = e.target.value;
+    renderPointsTab();
+    const el = document.getElementById('point-search-input');
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  });
+
+  mainEl.querySelectorAll('[data-toggle-path]').forEach((row) =>
+    row.addEventListener('click', () => {
+      const p = row.dataset.togglePath;
+      if (state.expandedPaths.has(p)) state.expandedPaths.delete(p);
+      else state.expandedPaths.add(p);
+      renderPointsTab();
+    })
+  );
+
+  mainEl.querySelectorAll('[data-plot-leaf]').forEach((btn) =>
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pt = btn.dataset.plotLeaf;
+      const srcs = btn.dataset.leafSources ? btn.dataset.leafSources.split(',').filter(Boolean) : [];
+      const fullNames = srcs.length > 0 ? srcs.map((s) => `${s}.${pt}`) : [pt];
+      plotPointsAsNewGraph(pt, fullNames);
+    })
+  );
+
+  mainEl.querySelectorAll('[data-table-leaf]').forEach((btn) =>
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pt = btn.dataset.tableLeaf;
+      const srcs = btn.dataset.leafSources ? btn.dataset.leafSources.split(',').filter(Boolean) : [];
+      showAddPointToTableModal(pt, srcs);
+    })
+  );
+}
+
+function plotPointsAsNewGraph(title, pointNames) {
+  const newCfg = {
+    id: shortId('ts'),
+    title,
+    pointNames: pointNames.slice(0, 8),
+    spanMillis: 15 * 60 * 1000,
+    isLive: true,
+    autoScale: true,
+    includeZero: false,
+    manualMinY: null,
+    manualMaxY: null,
+    plotStyle: 'LINES',
+    yAxisLabel: '',
+    markers: []
+  };
+  state.timeSeriesList = [...state.timeSeriesList, newCfg];
+  state.activeTimeSeriesId = newCfg.id;
+  store.saveTimeSeries(state.timeSeriesList);
+  setActiveTab('graphs');
+  loadActiveTimeSeries();
+}
+
+function renderServersTab() {
+  const srv = getActiveServer();
+  let statusLine = 'Disconnected';
+  if (state.connectionStatus === 'connected') {
+    statusLine = `Connected to ${srv?.name || ''} (${state.allPointNames.length} points)`;
+  } else if (state.connectionStatus === 'connecting') {
+    statusLine = `Connecting to ${srv?.serverHost || ''} via ${srv?.gatewayUrl || ''}...`;
+  } else if (state.connectionStatus === 'error') {
+    statusLine = `Error: ${state.connectionError || 'Connection failed'}`;
+  }
+
+  const listHtml = state.servers
+    .map((s) => {
+      const isSelected = s.id === srv?.id;
+      return `<div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:10px; ${isSelected ? 'border-color:var(--primary)' : ''}">
+        <div style="min-width:0; cursor:pointer; flex:1" data-select-server="${escapeHtml(s.id)}">
+          <div style="font-weight:700">${escapeHtml(s.name)} ${isSelected ? '✓' : ''}</div>
+          <div class="meta-text mono">${s.isDemo ? 'Built-in Demo Simulator' : `${escapeHtml(s.serverHost)} → ${escapeHtml(s.gatewayUrl)}`}</div>
+        </div>
+        ${
+          !s.isDemo
+            ? `<div class="toolbar-group">
+                <button class="btn small" data-edit-server="${escapeHtml(s.id)}">Edit</button>
+                ${state.servers.length > 1 ? `<button class="btn small danger" data-del-server="${escapeHtml(s.id)}">Delete</button>` : ''}
+              </div>`
+            : ''
+        }
+      </div>`;
+    })
+    .join('');
+
+  mainEl.innerHTML = `
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">
+        <strong>Connection Status</strong>
+        <button id="reconnect-btn" class="btn small">↻ Reconnect</button>
+      </div>
+      <div style="${state.connectionStatus === 'error' ? 'color:var(--error)' : ''}">${escapeHtml(statusLine)}</div>
+      <div class="meta-text" style="margin-top:6px">Connects via Apache CGI <span class="mono">monicainterface_json.pl</span>.</div>
+    </div>
+    <div class="toolbar" style="padding-top:8px">
+      <strong>Saved Servers</strong>
+      <button id="add-server-btn" class="btn primary small">+ Add Server</button>
+    </div>
+    ${listHtml}
+  `;
+
+  document.getElementById('reconnect-btn')?.addEventListener('click', () => connectToActiveServer());
+  document.getElementById('add-server-btn')?.addEventListener('click', () => showServerEditorModal(null));
+  mainEl.querySelectorAll('[data-select-server]').forEach((el) =>
+    el.addEventListener('click', () => {
+      state.activeServerId = el.dataset.selectServer;
+      store.saveActiveServerId(state.activeServerId);
+      state.tableSamples = {};
+      state.seriesData = {};
+      state.allPointNames = [];
+      state.metadataCache = {};
+      state.activeAlarms = [];
+      connectToActiveServer();
+    })
+  );
+  mainEl.querySelectorAll('[data-edit-server]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const target = state.servers.find((s) => s.id === btn.dataset.editServer);
+      if (target) showServerEditorModal(target);
+    })
+  );
+  mainEl.querySelectorAll('[data-del-server]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      if (state.servers.length <= 1) return;
+      const id = btn.dataset.delServer;
+      const wasActive = state.activeServerId === id;
+      state.servers = state.servers.filter((s) => s.id !== id);
+      store.saveServers(state.servers);
+      if (wasActive) {
+        state.activeServerId = state.servers[0]?.id || '';
+        store.saveActiveServerId(state.activeServerId);
+        connectToActiveServer();
+      } else {
+        render();
+      }
+    })
+  );
+}
+
+// --- Modals ---
+function openModal(html) {
+  modalCard.innerHTML = html;
+  modalBackdrop.classList.remove('hidden');
+}
+
+function closeModal() {
+  modalBackdrop.classList.add('hidden');
+  modalCard.innerHTML = '';
+}
+
+function showPointInspectModal(pointName, sources) {
+  const firstFull = sources[0] ? `${sources[0]}.${pointName}` : pointName;
+  const meta = state.metadataCache[firstFull];
+  openModal(`
+    <h3 class="modal-title mono">${escapeHtml(pointName)}</h3>
+    <div class="meta-text">${escapeHtml(meta?.description || 'No description available')}</div>
+    <div class="meta-text">Units: <strong>${escapeHtml(meta?.units || '--')}</strong> • Update: ${meta?.periodSeconds || '?'}s</div>
+    <div class="modal-actions">
+      <button id="inspect-plot-btn" class="btn primary">Plot All Sources</button>
+      <button id="inspect-close-btn" class="btn">Close</button>
+    </div>
+  `);
+  document.getElementById('inspect-close-btn').addEventListener('click', closeModal);
+  document.getElementById('inspect-plot-btn').addEventListener('click', () => {
+    closeModal();
+    plotPointsAsNewGraph(
+      pointName,
+      sources.map((s) => `${s}.${pointName}`)
+    );
+  });
+}
+
+function showTableEditorModal(table) {
+  openModal(`
+    <h3 class="modal-title">Edit Point Table</h3>
+    <div>
+      <label class="field-label">Title</label>
+      <input id="tbl-title" class="input" value="${escapeHtml(table.title)}" />
+    </div>
+    <div>
+      <label class="field-label">Sources (comma-separated)</label>
+      <input id="tbl-sources" class="input mono" value="${escapeHtml(table.sources.join(', '))}" />
+    </div>
+    <div>
+      <label class="field-label">Points (one per line; '-' for spacer)</label>
+      <textarea id="tbl-points" class="textarea">${escapeHtml(table.points.join('\n'))}</textarea>
+    </div>
+    <div class="modal-actions">
+      <button id="tbl-cancel" class="btn">Cancel</button>
+      <button id="tbl-save" class="btn primary">Save</button>
+    </div>
+  `);
+  document.getElementById('tbl-cancel').addEventListener('click', closeModal);
+  document.getElementById('tbl-save').addEventListener('click', () => {
+    const title = document.getElementById('tbl-title').value.trim() || 'Untitled Table';
+    const sources = document
+      .getElementById('tbl-sources')
+      .value.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const points = document
+      .getElementById('tbl-points')
+      .value.split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const updated = { ...table, title, sources, points };
+    const exists = state.pointTables.some((t) => t.id === updated.id);
+    state.pointTables = exists
+      ? state.pointTables.map((t) => (t.id === updated.id ? updated : t))
+      : [...state.pointTables, updated];
+    state.activeTableId = updated.id;
+    store.savePointTables(state.pointTables);
+    closeModal();
+    pollActiveTable();
+    render();
+  });
+}
+
+function showSeriesEditorModal(cfg) {
+  openModal(`
+    <h3 class="modal-title">Edit Time Series</h3>
+    <div>
+      <label class="field-label">Title</label>
+      <input id="ts-title" class="input" value="${escapeHtml(cfg.title)}" />
+    </div>
+    <div>
+      <label class="field-label">Full Point Names (one per line)</label>
+      <textarea id="ts-points" class="textarea">${escapeHtml(cfg.pointNames.join('\n'))}</textarea>
+    </div>
+    <div>
+      <label class="field-label">Y-Axis Label</label>
+      <input id="ts-ylabel" class="input" value="${escapeHtml(cfg.yAxisLabel || '')}" />
+    </div>
+    <div class="modal-actions">
+      <button id="ts-cancel" class="btn">Cancel</button>
+      <button id="ts-save" class="btn primary">Save</button>
+    </div>
+  `);
+  document.getElementById('ts-cancel').addEventListener('click', closeModal);
+  document.getElementById('ts-save').addEventListener('click', () => {
+    const title = document.getElementById('ts-title').value.trim() || 'Untitled Graph';
+    const pointNames = document
+      .getElementById('ts-points')
+      .value.split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const yAxisLabel = document.getElementById('ts-ylabel').value.trim();
+    const updated = { ...cfg, title, pointNames, yAxisLabel };
+    const exists = state.timeSeriesList.some((s) => s.id === updated.id);
+    state.timeSeriesList = exists
+      ? state.timeSeriesList.map((s) => (s.id === updated.id ? updated : s))
+      : [...state.timeSeriesList, updated];
+    state.activeTimeSeriesId = updated.id;
+    store.saveTimeSeries(state.timeSeriesList);
+    closeModal();
+    loadActiveTimeSeries();
+    render();
+  });
+}
+
+function showAddPointToTableModal(pointName, sources) {
+  const btns = state.pointTables
+    .map(
+      (t) =>
+        `<button class="btn" style="width:100%; justify-content:flex-start" data-add-to-table="${escapeHtml(t.id)}">${escapeHtml(t.title)}</button>`
+    )
+    .join('');
+  openModal(`
+    <h3 class="modal-title">Add <span class="mono">${escapeHtml(pointName)}</span> to Table</h3>
+    <div style="display:flex; flex-direction:column; gap:8px">
+      ${btns}
+      <button id="create-tbl-for-pt" class="btn primary" style="width:100%; justify-content:center">+ Create New Table</button>
+    </div>
+    <div class="modal-actions">
+      <button id="add-tbl-cancel" class="btn">Cancel</button>
+    </div>
+  `);
+  document.getElementById('add-tbl-cancel').addEventListener('click', closeModal);
+  modalCard.querySelectorAll('[data-add-to-table]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const id = b.dataset.addToTable;
+      state.pointTables = state.pointTables.map((t) => {
+        if (t.id !== id) return t;
+        const mergedSources = Array.from(new Set([...t.sources, ...sources]));
+        const mergedPoints = t.points.includes(pointName) ? t.points : [...t.points, pointName];
+        return { ...t, sources: mergedSources, points: mergedPoints };
+      });
+      state.activeTableId = id;
+      store.savePointTables(state.pointTables);
+      closeModal();
+      setActiveTab('tables');
+      pollActiveTable();
+    })
+  );
+  document.getElementById('create-tbl-for-pt').addEventListener('click', () => {
+    const newTbl = {
+      id: shortId('table'),
+      title: pointName.split('.').pop() || pointName,
+      sources,
+      points: [pointName],
+      hiddenSources: []
+    };
+    state.pointTables = [...state.pointTables, newTbl];
+    state.activeTableId = newTbl.id;
+    store.savePointTables(state.pointTables);
+    closeModal();
+    setActiveTab('tables');
+    pollActiveTable();
+  });
+}
+
+function showServerEditorModal(existing) {
+  const isNew = !existing;
+  openModal(`
+    <h3 class="modal-title">${isNew ? 'Add MoniCA Server' : 'Edit Server'}</h3>
+    <div>
+      <label class="field-label">Display Name</label>
+      <input id="srv-name" class="input" value="${escapeHtml(existing?.name || '')}" placeholder="ATCA Narrabri" />
+    </div>
+    <div>
+      <label class="field-label">MoniCA Server Host</label>
+      <input id="srv-host" class="input mono" value="${escapeHtml(existing?.serverHost || 'localhost')}" placeholder="narrabri.atnf.csiro.au" />
+    </div>
+    <div>
+      <label class="field-label">Apache CGI Gateway URL</label>
+      <input id="srv-gateway" class="input mono" value="${escapeHtml(existing?.gatewayUrl || '/cgi-bin/monicainterface_json.pl')}" />
+    </div>
+    <div class="modal-actions">
+      <button id="srv-cancel" class="btn">Cancel</button>
+      <button id="srv-save" class="btn primary">Save</button>
+    </div>
+  `);
+  document.getElementById('srv-cancel').addEventListener('click', closeModal);
+  document.getElementById('srv-save').addEventListener('click', () => {
+    const serverHost = document.getElementById('srv-host').value.trim() || 'localhost';
+    const name = document.getElementById('srv-name').value.trim() || serverHost;
+    const gatewayUrl = document.getElementById('srv-gateway').value.trim() || '/cgi-bin/monicainterface_json.pl';
+    if (isNew) {
+      const srv = { id: shortId('srv'), name, serverHost, gatewayUrl, isDemo: false };
+      state.servers = [...state.servers, srv];
+      state.activeServerId = srv.id;
+      store.saveActiveServerId(srv.id);
+    } else {
+      state.servers = state.servers.map((s) =>
+        s.id === existing.id ? { ...s, name, serverHost, gatewayUrl } : s
+      );
+    }
+    store.saveServers(state.servers);
+    closeModal();
+    connectToActiveServer();
+  });
+}
+
+// Boot
+applyTheme();
+render();
+connectToActiveServer();
