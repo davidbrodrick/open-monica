@@ -46,6 +46,7 @@ const state = {
 
   pointQuery: '',
   expandedPaths: new Set(),
+  dropdownOpen: false,
 
   theme: store.loadTheme()
 };
@@ -106,6 +107,7 @@ modalBackdrop.addEventListener('click', (e) => {
 });
 
 function setActiveTab(tab) {
+  state.dropdownOpen = false;
   state.activeTab = tab;
   document.querySelectorAll('.nav-item').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tab);
@@ -210,6 +212,7 @@ async function ensureMetadata(pointNames) {
 
 async function pollActiveTable() {
   if (!dataSource || state.connectionStatus !== 'connected') return;
+  if (state.dropdownOpen) return;
   const table = getActiveTable();
   if (!table) return;
 
@@ -228,7 +231,7 @@ async function pollActiveTable() {
     const samples = await dataSource.poll2(fullPoints, state.metadataCache);
     state.tableSamples = { ...state.tableSamples, ...samples };
     state.tableLastUpdatedMs = Date.now();
-    if (state.activeTab === 'tables') render();
+    if (state.activeTab === 'tables' && !state.dropdownOpen) render();
   } catch (err) {
     state.connectionError = err?.message || 'Poll failed';
   }
@@ -259,7 +262,7 @@ async function loadActiveTimeSeries(silent = false) {
     state.seriesData = nextData;
     state.seriesLoading = false;
     state.seriesLastUpdatedMs = Date.now();
-    if (state.activeTab === 'graphs') {
+    if (state.activeTab === 'graphs' && !state.dropdownOpen) {
       if (chartController) {
         chartController.setData(cfg, state.seriesData);
       } else {
@@ -465,7 +468,21 @@ function renderTablesTab() {
     ${tableHtml}
   `;
 
-  document.getElementById('table-select')?.addEventListener('change', (e) => {
+  const tableSelect = document.getElementById('table-select');
+  tableSelect?.addEventListener('pointerdown', () => {
+    state.dropdownOpen = true;
+  });
+  tableSelect?.addEventListener('focus', () => {
+    state.dropdownOpen = true;
+  });
+  tableSelect?.addEventListener('blur', () => {
+    if (state.dropdownOpen) {
+      state.dropdownOpen = false;
+      pollActiveTable();
+    }
+  });
+  tableSelect?.addEventListener('change', (e) => {
+    state.dropdownOpen = false;
     state.activeTableId = e.target.value;
     pollActiveTable();
     render();
@@ -578,7 +595,20 @@ function renderGraphsTab() {
     }
   `;
 
-  document.getElementById('series-select')?.addEventListener('change', (e) => {
+  const seriesSelect = document.getElementById('series-select');
+  seriesSelect?.addEventListener('pointerdown', () => {
+    state.dropdownOpen = true;
+  });
+  seriesSelect?.addEventListener('focus', () => {
+    state.dropdownOpen = true;
+  });
+  seriesSelect?.addEventListener('blur', () => {
+    if (state.dropdownOpen) {
+      state.dropdownOpen = false;
+    }
+  });
+  seriesSelect?.addEventListener('change', (e) => {
+    state.dropdownOpen = false;
     state.activeTimeSeriesId = e.target.value;
     state.scrubReadout = null;
     loadActiveTimeSeries();
