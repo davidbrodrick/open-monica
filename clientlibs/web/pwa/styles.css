@@ -349,8 +349,10 @@ html, body {
   z-index: 1;
   background: var(--surface);
   text-align: left;
-  font-family: var(--mono);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -414,7 +416,6 @@ html, body {
   align-items: center;
   gap: 6px;
   font-size: 0.78rem;
-  font-family: var(--mono);
 }
 
 .legend-swatch {

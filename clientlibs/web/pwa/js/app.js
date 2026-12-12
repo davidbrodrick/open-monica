@@ -26,6 +26,7 @@ const state = {
   connectionError: null,
 
   allPointNames: [],
+  allPointNamesSet: new Set(),
   metadataCache: {},
   activeAlarms: [],
   alarmSinceCache: {}, // pointName -> { status: 'loading'|'found'|'before_window'|'unknown', sinceMs: number|null }
@@ -167,6 +168,7 @@ async function connectToActiveServer() {
   try {
     const names = await dataSource.connect();
     state.allPointNames = names;
+    state.allPointNamesSet = new Set(names);
     state.connectionStatus = 'connected';
     state.connectionError = null;
     updateTopBar();
@@ -221,7 +223,10 @@ async function pollActiveTable() {
     if (pt === '-') continue;
     for (const src of table.sources) {
       if ((table.hiddenSources || []).includes(src)) continue;
-      fullPoints.push(`${src}.${pt}`);
+      const full = `${src}.${pt}`;
+      if (state.allPointNamesSet.size === 0 || state.allPointNamesSet.has(full)) {
+        fullPoints.push(full);
+      }
     }
   }
   if (fullPoints.length === 0) return;
@@ -249,6 +254,7 @@ async function loadActiveTimeSeries(silent = false) {
   }
 
   try {
+    await ensureMetadata(cfg.pointNames);
     const nextData = {};
     await Promise.all(
       cfg.pointNames.map(async (pt) => {
@@ -281,6 +287,7 @@ async function pollAlarms() {
   try {
     const alarms = await dataSource.fetchAlarms();
     state.activeAlarms = alarms;
+    await ensureMetadata(alarms.map((a) => a.pointName));
     const activeNames = new Set(alarms.map((a) => a.pointName));
     for (const key of Object.keys(state.alarmSinceCache)) {
       if (!activeNames.has(key)) delete state.alarmSinceCache[key];
@@ -407,19 +414,24 @@ function renderTablesTab() {
   let tableHtml = '<div class="card meta-text">No Point Table selected.</div>';
   if (active) {
     const visibleSources = active.sources.filter((s) => !(active.hiddenSources || []).includes(s));
-    const headCols = visibleSources.map((s) => `<th>${escapeHtml(s)}</th>`).join('');
+    const headCols = visibleSources.map((s) => `<th>${escapeHtml(s.toUpperCase())}</th>`).join('');
     const rowsHtml = active.points
       .map((pt) => {
         if (pt === '-') {
           return `<tr class="spacer-row"><td colspan="${visibleSources.length + 2}"></td></tr>`;
         }
         let units = '';
+        let description = '';
         const cells = visibleSources
           .map((src) => {
             const full = `${src}.${pt}`;
             const sample = state.tableSamples[full];
-            if (!units && (sample?.units || state.metadataCache[full]?.units)) {
-              units = sample?.units || state.metadataCache[full]?.units || '';
+            const meta = state.metadataCache[full];
+            if (!units && (sample?.units || meta?.units)) {
+              units = sample?.units || meta?.units || '';
+            }
+            if (!description && meta?.description) {
+              description = meta.description;
             }
             if (!sample || sample.isMissing) {
               return `<td class="cell-val cell-stale">?</td>`;
@@ -428,7 +440,8 @@ function renderTablesTab() {
             return `<td class="${cls}">${escapeHtml(sample.rawValue)}</td>`;
           })
           .join('');
-        return `<tr><td class="col-point" data-inspect-point="${escapeHtml(pt)}">${escapeHtml(pt)}</td>${cells}<td class="meta-text">${escapeHtml(units)}</td></tr>`;
+        const label = description || pt;
+        return `<tr><td class="col-point" data-inspect-point="${escapeHtml(pt)}" title="${escapeHtml(pt)}">${escapeHtml(label)}</td>${cells}<td class="meta-text">${escapeHtml(units)}</td></tr>`;
       })
       .join('');
 
@@ -544,7 +557,8 @@ function renderGraphsTab() {
   const legendHtml = (active?.pointNames || [])
     .map((pt, idx) => {
       const color = SERIES_PALETTE[idx % SERIES_PALETTE.length];
-      return `<span class="legend-item"><span class="legend-swatch" style="background:${color}"></span>${escapeHtml(pt)}</span>`;
+      const label = state.metadataCache[pt]?.description || pt;
+      return `<span class="legend-item" title="${escapeHtml(pt)}"><span class="legend-swatch" style="background:${color}"></span>${escapeHtml(label)}</span>`;
     })
     .join('');
 
@@ -554,7 +568,7 @@ function renderGraphsTab() {
         <div>${state.scrubReadout.values
           .map(
             (v) =>
-              `<span class="mono" style="margin-right:10px">${escapeHtml(v.pointName)}: <strong>${escapeHtml(v.sample ? v.sample.rawValue : '--')}</strong></span>`
+              `<span style="margin-right:10px" title="${escapeHtml(v.pointName)}">${escapeHtml(state.metadataCache[v.pointName]?.description || v.pointName)}: <strong class="mono">${escapeHtml(v.sample ? v.sample.rawValue : '--')}</strong></span>`
           )
           .join('')}</div>
       </div>`
@@ -810,10 +824,12 @@ function renderAlarmsTab() {
         .filter(Boolean)
         .join(' • ');
 
+      const alarmLabel = state.metadataCache[a.pointName]?.description || a.pointName;
       return `<div class="card" style="border-left: 4px solid var(--error)">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px">
           <div style="min-width:0">
-            <div class="mono" style="font-weight:700; word-break:break-all">${escapeHtml(a.pointName)}</div>
+            <div style="font-weight:700" title="${escapeHtml(a.pointName)}">${escapeHtml(alarmLabel)}</div>
+            ${alarmLabel !== a.pointName ? `<div class="meta-text mono" style="word-break:break-all">${escapeHtml(a.pointName)}</div>` : ''}
             <div class="meta-text" style="margin-top:4px">Active since: <strong>${escapeHtml(sinceText)}</strong></div>
             <div class="meta-text" style="margin-top:2px">${escapeHtml(flags)}</div>
             ${a.guidance ? `<div class="meta-text" style="margin-top:4px">${escapeHtml(a.guidance)}</div>` : ''}
@@ -905,6 +921,7 @@ function renderServersTab() {
       state.tableSamples = {};
       state.seriesData = {};
       state.allPointNames = [];
+      state.allPointNamesSet = new Set();
       state.metadataCache = {};
       state.activeAlarms = [];
       state.alarmSinceCache = {};
@@ -1125,6 +1142,7 @@ function showClearConfigModal() {
     state.tableSamples = {};
     state.seriesData = {};
     state.allPointNames = [];
+    state.allPointNamesSet = new Set();
     state.metadataCache = {};
     state.activeAlarms = [];
     state.alarmSinceCache = {};
