@@ -1,10 +1,13 @@
-const CACHE_NAME = 'monica-pwa-v2';
+const CACHE_NAME = 'monica-pwa-v3';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
   './icon.svg',
+  './data/setups-atca.json',
+  './data/setups-mopra.json',
+  './data/setups-parkes.json',
   './js/app.js',
   './js/api.js',
   './js/chart.js',

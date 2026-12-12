@@ -29,13 +29,13 @@ const state = {
   metadataCache: {},
   activeAlarms: [],
 
-  pointTables: store.loadPointTables(),
+  pointTables: [],
   activeTableId: '',
   tableSamples: {},
   tableLastUpdatedMs: 0,
   tablePollIntervalMs: 2000,
 
-  timeSeriesList: store.loadTimeSeries(),
+  timeSeriesList: [],
   activeTimeSeriesId: '',
   seriesData: {},
   seriesLoading: false,
@@ -48,9 +48,6 @@ const state = {
 
   theme: store.loadTheme()
 };
-
-state.activeTableId = state.pointTables[0]?.id || '';
-state.activeTimeSeriesId = state.timeSeriesList[0]?.id || '';
 
 let dataSource = null;
 let tablePollTimer = null;
@@ -150,8 +147,14 @@ async function connectToActiveServer() {
 
   state.connectionStatus = 'connecting';
   state.connectionError = null;
+  state.scrubReadout = null;
+  const setups = await store.loadServerSetups(srv);
+  state.pointTables = setups.tables;
+  state.activeTableId = setups.tables[0]?.id || '';
+  state.timeSeriesList = setups.graphs;
+  state.activeTimeSeriesId = setups.graphs[0]?.id || '';
   updateTopBar();
-  if (state.activeTab === 'servers') render();
+  render();
 
   dataSource = new MonicaJsonClient(
     srv.gatewayUrl || DEFAULT_GATEWAY_URL,
@@ -314,10 +317,10 @@ function render() {
 
 function renderTablesTab() {
   const active = getActiveTable();
-  const chipsHtml = state.pointTables
+  const optionsHtml = state.pointTables
     .map(
       (t) =>
-        `<button class="chip ${t.id === active?.id ? 'selected' : ''}" data-select-table="${escapeHtml(t.id)}">${escapeHtml(t.title)}</button>`
+        `<option value="${escapeHtml(t.id)}" ${t.id === active?.id ? 'selected' : ''}>${escapeHtml(t.title)}</option>`
     )
     .join('');
 
@@ -372,7 +375,9 @@ function renderTablesTab() {
 
   mainEl.innerHTML = `
     <div class="chip-bar">
-      ${chipsHtml}
+      <select id="table-select" class="select" style="flex:1; min-width:0">
+        ${optionsHtml || '<option value="">No tables</option>'}
+      </select>
       <button id="new-table-btn" class="btn small">+ Table</button>
     </div>
     <div class="toolbar">
@@ -382,19 +387,17 @@ function renderTablesTab() {
       <div class="toolbar-group">
         <span class="meta-text">${state.tableLastUpdatedMs ? formatUtcFull(state.tableLastUpdatedMs) : 'Waiting...'}</span>
         ${active ? `<button id="edit-table-btn" class="btn small">Edit</button>` : ''}
-        ${active && state.pointTables.length > 1 ? `<button id="del-table-btn" class="btn small danger">Delete</button>` : ''}
+        ${active ? `<button id="del-table-btn" class="btn small danger">Delete</button>` : ''}
       </div>
     </div>
     ${tableHtml}
   `;
 
-  mainEl.querySelectorAll('[data-select-table]').forEach((b) =>
-    b.addEventListener('click', () => {
-      state.activeTableId = b.dataset.selectTable;
-      pollActiveTable();
-      render();
-    })
-  );
+  document.getElementById('table-select')?.addEventListener('change', (e) => {
+    state.activeTableId = e.target.value;
+    pollActiveTable();
+    render();
+  });
   mainEl.querySelectorAll('[data-poll-ms]').forEach((b) =>
     b.addEventListener('click', () => {
       state.tablePollIntervalMs = Number(b.dataset.pollMs);
@@ -422,20 +425,20 @@ function renderTablesTab() {
     if (active) showTableEditorModal({ ...active });
   });
   document.getElementById('del-table-btn')?.addEventListener('click', () => {
-    if (!active || state.pointTables.length <= 1) return;
+    if (!active) return;
     state.pointTables = state.pointTables.filter((t) => t.id !== active.id);
     state.activeTableId = state.pointTables[0]?.id || '';
-    store.savePointTables(state.pointTables);
+    store.savePointTables(state.activeServerId, state.pointTables);
     render();
   });
 }
 
 function renderGraphsTab() {
   const active = getActiveTimeSeries();
-  const chipsHtml = state.timeSeriesList
+  const optionsHtml = state.timeSeriesList
     .map(
       (cfg) =>
-        `<button class="chip ${cfg.id === active?.id ? 'selected' : ''}" data-select-series="${escapeHtml(cfg.id)}">${escapeHtml(cfg.title)}</button>`
+        `<option value="${escapeHtml(cfg.id)}" ${cfg.id === active?.id ? 'selected' : ''}>${escapeHtml(cfg.title)}</option>`
     )
     .join('');
 
@@ -470,7 +473,9 @@ function renderGraphsTab() {
 
   mainEl.innerHTML = `
     <div class="chip-bar">
-      ${chipsHtml}
+      <select id="series-select" class="select" style="flex:1; min-width:0">
+        ${optionsHtml || '<option value="">No graphs</option>'}
+      </select>
       <button id="new-series-btn" class="btn small">+ Graph</button>
     </div>
     ${
@@ -484,7 +489,7 @@ function renderGraphsTab() {
         </div>
         <div class="toolbar-group">
           <button id="edit-series-btn" class="btn small">Edit</button>
-          ${state.timeSeriesList.length > 1 ? `<button id="del-series-btn" class="btn small danger">Delete</button>` : ''}
+          <button id="del-series-btn" class="btn small danger">Delete</button>
         </div>
       </div>
       <div class="chip-bar">${spanHtml} ${styleHtml}</div>
@@ -501,14 +506,12 @@ function renderGraphsTab() {
     }
   `;
 
-  mainEl.querySelectorAll('[data-select-series]').forEach((b) =>
-    b.addEventListener('click', () => {
-      state.activeTimeSeriesId = b.dataset.selectSeries;
-      state.scrubReadout = null;
-      loadActiveTimeSeries();
-      render();
-    })
-  );
+  document.getElementById('series-select')?.addEventListener('change', (e) => {
+    state.activeTimeSeriesId = e.target.value;
+    state.scrubReadout = null;
+    loadActiveTimeSeries();
+    render();
+  });
   mainEl.querySelectorAll('[data-span-ms]').forEach((b) =>
     b.addEventListener('click', () => {
       if (!active) return;
@@ -549,10 +552,10 @@ function renderGraphsTab() {
     if (active) showSeriesEditorModal({ ...active });
   });
   document.getElementById('del-series-btn')?.addEventListener('click', () => {
-    if (!active || state.timeSeriesList.length <= 1) return;
+    if (!active) return;
     state.timeSeriesList = state.timeSeriesList.filter((s) => s.id !== active.id);
     state.activeTimeSeriesId = state.timeSeriesList[0]?.id || '';
-    store.saveTimeSeries(state.timeSeriesList);
+    store.saveTimeSeries(state.activeServerId, state.timeSeriesList);
     loadActiveTimeSeries();
     render();
   });
@@ -574,7 +577,7 @@ function updateActiveSeries(patch, reload = true) {
   if (!active) return;
   const updated = { ...active, ...patch };
   state.timeSeriesList = state.timeSeriesList.map((s) => (s.id === updated.id ? updated : s));
-  store.saveTimeSeries(state.timeSeriesList);
+  store.saveTimeSeries(state.activeServerId, state.timeSeriesList);
   if (reload) loadActiveTimeSeries();
   render();
 }
@@ -689,7 +692,7 @@ function plotPointsAsNewGraph(title, pointNames) {
   };
   state.timeSeriesList = [...state.timeSeriesList, newCfg];
   state.activeTimeSeriesId = newCfg.id;
-  store.saveTimeSeries(state.timeSeriesList);
+  store.saveTimeSeries(state.activeServerId, state.timeSeriesList);
   setActiveTab('graphs');
   loadActiveTimeSeries();
 }
@@ -847,7 +850,7 @@ function showTableEditorModal(table) {
       ? state.pointTables.map((t) => (t.id === updated.id ? updated : t))
       : [...state.pointTables, updated];
     state.activeTableId = updated.id;
-    store.savePointTables(state.pointTables);
+    store.savePointTables(state.activeServerId, state.pointTables);
     closeModal();
     pollActiveTable();
     render();
@@ -889,7 +892,7 @@ function showSeriesEditorModal(cfg) {
       ? state.timeSeriesList.map((s) => (s.id === updated.id ? updated : s))
       : [...state.timeSeriesList, updated];
     state.activeTimeSeriesId = updated.id;
-    store.saveTimeSeries(state.timeSeriesList);
+    store.saveTimeSeries(state.activeServerId, state.timeSeriesList);
     closeModal();
     loadActiveTimeSeries();
     render();
@@ -924,7 +927,7 @@ function showAddPointToTableModal(pointName, sources) {
         return { ...t, sources: mergedSources, points: mergedPoints };
       });
       state.activeTableId = id;
-      store.savePointTables(state.pointTables);
+      store.savePointTables(state.activeServerId, state.pointTables);
       closeModal();
       setActiveTab('tables');
       pollActiveTable();
@@ -940,7 +943,7 @@ function showAddPointToTableModal(pointName, sources) {
     };
     state.pointTables = [...state.pointTables, newTbl];
     state.activeTableId = newTbl.id;
-    store.savePointTables(state.pointTables);
+    store.savePointTables(state.activeServerId, state.pointTables);
     closeModal();
     setActiveTab('tables');
     pollActiveTable();
