@@ -103,5 +103,18 @@ export const store = {
   },
 
   loadTheme: () => localStorage.getItem(KEYS.THEME) || 'auto',
-  saveTheme: (theme) => localStorage.setItem(KEYS.THEME, theme)
+  saveTheme: (theme) => localStorage.setItem(KEYS.THEME, theme),
+
+  clearAllConfig() {
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('monica_pwa_')) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) {
+      localStorage.removeItem(k);
+    }
+  }
 };

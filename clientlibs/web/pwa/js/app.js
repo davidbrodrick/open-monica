@@ -883,12 +883,20 @@ function renderServersTab() {
     </div>
     <div class="toolbar" style="padding-top:8px">
       <strong>Saved Servers</strong>
-      <button id="add-server-btn" class="btn primary small">+ Add Server</button>
+      <div class="toolbar-group">
+        <button
+          id="clear-config-btn"
+          class="btn danger small"
+          title="Clears all custom tables, graphs, and servers that you have created and restores the defaults."
+        >Clear local configuration</button>
+        <button id="add-server-btn" class="btn primary small">+ Add Server</button>
+      </div>
     </div>
     ${listHtml}
   `;
 
   document.getElementById('reconnect-btn')?.addEventListener('click', () => connectToActiveServer());
+  document.getElementById('clear-config-btn')?.addEventListener('click', () => showClearConfigModal());
   document.getElementById('add-server-btn')?.addEventListener('click', () => showServerEditorModal(null));
   mainEl.querySelectorAll('[data-select-server]').forEach((el) =>
     el.addEventListener('click', () => {
@@ -1096,6 +1104,33 @@ function showAddPointToTableModal(pointName, sources) {
     closeModal();
     setActiveTab('tables');
     pollActiveTable();
+  });
+}
+
+function showClearConfigModal() {
+  openModal(`
+    <h3 class="modal-title">Clear Local Configuration</h3>
+    <div class="meta-text">This will clear all custom tables, graphs, and servers that you have created and restore the default observatories and setups.</div>
+    <div class="modal-actions">
+      <button id="clr-cancel" class="btn">Cancel</button>
+      <button id="clr-confirm" class="btn danger">Clear</button>
+    </div>
+  `);
+  document.getElementById('clr-cancel').addEventListener('click', closeModal);
+  document.getElementById('clr-confirm').addEventListener('click', () => {
+    store.clearAllConfig();
+    state.servers = store.loadServers();
+    state.activeServerId = store.loadActiveServerId();
+    state.theme = store.loadTheme();
+    state.tableSamples = {};
+    state.seriesData = {};
+    state.allPointNames = [];
+    state.metadataCache = {};
+    state.activeAlarms = [];
+    state.alarmSinceCache = {};
+    applyTheme();
+    closeModal();
+    connectToActiveServer();
   });
 }
 
