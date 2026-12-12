@@ -441,7 +441,7 @@ function renderTablesTab() {
           })
           .join('');
         const label = description || pt;
-        return `<tr><td class="col-point" data-inspect-point="${escapeHtml(pt)}" title="${escapeHtml(pt)}">${escapeHtml(label)}</td>${cells}<td class="meta-text">${escapeHtml(units)}</td></tr>`;
+        return `<tr><td class="col-point" data-inspect-point="${escapeHtml(pt)}" title="${escapeHtml(pt)}">${escapeHtml(label)}</td>${cells}<td class="col-units">${escapeHtml(units)}</td></tr>`;
       })
       .join('');
 
@@ -986,6 +986,21 @@ function showPointInspectModal(pointName, sources) {
 }
 
 function showTableEditorModal(table) {
+  const hiddenSet = new Set(table.hiddenSources || []);
+
+  function parseSourcesInput(raw) {
+    const seen = new Set();
+    const out = [];
+    for (const part of String(raw || '').split(/[,:\n]/)) {
+      const s = part.trim();
+      if (s && !seen.has(s)) {
+        seen.add(s);
+        out.push(s);
+      }
+    }
+    return out;
+  }
+
   openModal(`
     <h3 class="modal-title">Edit Point Table</h3>
     <div>
@@ -996,6 +1011,10 @@ function showTableEditorModal(table) {
       <label class="field-label">Sources (comma-separated)</label>
       <input id="tbl-sources" class="input mono" value="${escapeHtml(table.sources.join(', '))}" />
     </div>
+    <div id="tbl-visible-sources-wrap">
+      <label class="field-label">Visible Sources (tap to show/hide)</label>
+      <div id="tbl-visible-sources" style="display:flex; flex-wrap:wrap; gap:6px"></div>
+    </div>
     <div>
       <label class="field-label">Points (one per line; '-' for spacer)</label>
       <textarea id="tbl-points" class="textarea">${escapeHtml(table.points.join('\n'))}</textarea>
@@ -1005,20 +1024,49 @@ function showTableEditorModal(table) {
       <button id="tbl-save" class="btn primary">Save</button>
     </div>
   `);
+
+  const sourcesInput = document.getElementById('tbl-sources');
+  const visibleWrap = document.getElementById('tbl-visible-sources-wrap');
+  const visibleContainer = document.getElementById('tbl-visible-sources');
+
+  function renderSourceChips() {
+    const parsed = parseSourcesInput(sourcesInput.value);
+    if (parsed.length === 0) {
+      visibleWrap.classList.add('hidden');
+      visibleContainer.innerHTML = '';
+      return;
+    }
+    visibleWrap.classList.remove('hidden');
+    visibleContainer.innerHTML = parsed
+      .map((src) => {
+        const isVisible = !hiddenSet.has(src);
+        return `<button type="button" class="chip ${isVisible ? 'selected' : ''}" data-toggle-src="${escapeHtml(src)}">${isVisible ? '✓ ' : ''}${escapeHtml(src.toUpperCase())}</button>`;
+      })
+      .join('');
+    visibleContainer.querySelectorAll('[data-toggle-src]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const src = btn.dataset.toggleSrc;
+        if (hiddenSet.has(src)) hiddenSet.delete(src);
+        else hiddenSet.add(src);
+        renderSourceChips();
+      });
+    });
+  }
+
+  renderSourceChips();
+  sourcesInput.addEventListener('input', renderSourceChips);
+
   document.getElementById('tbl-cancel').addEventListener('click', closeModal);
   document.getElementById('tbl-save').addEventListener('click', () => {
     const title = document.getElementById('tbl-title').value.trim() || 'Untitled Table';
-    const sources = document
-      .getElementById('tbl-sources')
-      .value.split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const sources = parseSourcesInput(sourcesInput.value);
+    const cleanedHidden = Array.from(hiddenSet).filter((s) => sources.includes(s));
     const points = document
       .getElementById('tbl-points')
       .value.split('\n')
       .map((s) => s.trim())
       .filter(Boolean);
-    const updated = { ...table, title, sources, points };
+    const updated = { ...table, title, sources, hiddenSources: cleanedHidden, points };
     const exists = state.pointTables.some((t) => t.id === updated.id);
     state.pointTables = exists
       ? state.pointTables.map((t) => (t.id === updated.id ? updated : t))

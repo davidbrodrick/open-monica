@@ -350,10 +350,16 @@ html, body {
   background: var(--surface);
   text-align: left;
   font-size: 0.8rem;
+  font-weight: 700;
   max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+}
+
+.monica-table td.col-units {
+  font-weight: 700;
+  color: var(--on-surface-variant);
 }
 
 .monica-table th.col-point {
