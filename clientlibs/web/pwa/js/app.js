@@ -28,6 +28,7 @@ const state = {
   allPointNames: [],
   metadataCache: {},
   activeAlarms: [],
+  alarmSinceCache: {}, // pointName -> { status: 'loading'|'found'|'before_window'|'unknown', sinceMs: number|null }
 
   pointTables: [],
   activeTableId: '',
@@ -93,7 +94,7 @@ themeToggleBtn.addEventListener('click', () => {
 });
 
 alarmBadgeBtn.addEventListener('click', () => {
-  setActiveTab('points');
+  setActiveTab('alarms');
 });
 
 document.querySelectorAll('.nav-item').forEach((btn) => {
@@ -275,12 +276,80 @@ async function loadActiveTimeSeries(silent = false) {
 async function pollAlarms() {
   if (!dataSource || state.connectionStatus !== 'connected') return;
   try {
-    state.activeAlarms = await dataSource.fetchAlarms();
+    const alarms = await dataSource.fetchAlarms();
+    state.activeAlarms = alarms;
+    const activeNames = new Set(alarms.map((a) => a.pointName));
+    for (const key of Object.keys(state.alarmSinceCache)) {
+      if (!activeNames.has(key)) delete state.alarmSinceCache[key];
+    }
     updateTopBar();
-    if (state.activeTab === 'points') render();
+    if (state.activeTab === 'alarms') {
+      render();
+      resolveAlarmStartTimes(alarms);
+    } else {
+      resolveAlarmStartTimes(alarms);
+    }
   } catch (_) {
     // Non-fatal
   }
+}
+
+const ALARM_LOOKBACK_24H_MS = 24 * 60 * 60 * 1000;
+const ALARM_LOOKBACK_7D_MS = 7 * 24 * 60 * 60 * 1000;
+
+function findAlarmBecameActive(samples) {
+  const valid = (samples || [])
+    .filter((s) => s.timestampMillis > 0)
+    .sort((a, b) => a.timestampMillis - b.timestampMillis);
+  if (valid.length === 0) return { status: 'unknown', sinceMs: null };
+
+  // Walk backwards from the most recent sample to find the start of the current alarm run
+  let idx = valid.length - 1;
+  if (!valid[idx].isAlarm) {
+    // Latest archived sample isn't alarmed yet; find most recent alarmed sample if any
+    while (idx >= 0 && !valid[idx].isAlarm) idx--;
+    if (idx < 0) return { status: 'unknown', sinceMs: null };
+  }
+  while (idx > 0 && valid[idx - 1].isAlarm) {
+    idx--;
+  }
+  if (idx === 0) {
+    return { status: 'before_window', sinceMs: valid[0].timestampMillis };
+  }
+  return { status: 'found', sinceMs: valid[idx].timestampMillis };
+}
+
+async function resolveAlarmStartTimes(alarms, force = false) {
+  if (!dataSource || state.connectionStatus !== 'connected') return;
+  const targets = (alarms || []).filter((a) => {
+    if (!a.pointName) return false;
+    if (force) return true;
+    return !state.alarmSinceCache[a.pointName];
+  });
+  if (targets.length === 0) return;
+
+  for (const a of targets) {
+    state.alarmSinceCache[a.pointName] = { status: 'loading', sinceMs: null };
+  }
+  if (state.activeTab === 'alarms') render();
+
+  await Promise.all(
+    targets.map(async (a) => {
+      try {
+        let samples = await dataSource.fetchSince(a.pointName, 0, ALARM_LOOKBACK_24H_MS, 500);
+        let res = findAlarmBecameActive(samples);
+        if (res.status === 'before_window') {
+          const wider = await dataSource.fetchSince(a.pointName, 0, ALARM_LOOKBACK_7D_MS, 500);
+          const widerRes = findAlarmBecameActive(wider);
+          if (widerRes.status !== 'unknown') res = widerRes;
+        }
+        state.alarmSinceCache[a.pointName] = res;
+      } catch (_) {
+        state.alarmSinceCache[a.pointName] = { status: 'unknown', sinceMs: null };
+      }
+      if (state.activeTab === 'alarms') render();
+    })
+  );
 }
 
 function escapeHtml(str) {
@@ -308,6 +377,9 @@ function render() {
       break;
     case 'points':
       renderPointsTab();
+      break;
+    case 'alarms':
+      renderAlarmsTab();
       break;
     case 'servers':
       renderServersTab();
@@ -588,17 +660,6 @@ function renderPointsTab() {
   const isSearching = state.pointQuery.trim().length > 0;
   const rows = flattenTree(tree, state.expandedPaths, isSearching);
 
-  const alarmsBanner =
-    state.activeAlarms.length > 0
-      ? `<div class="card alarm-banner">
-          <strong>${state.activeAlarms.length} Active Alarm(s)</strong>
-          ${state.activeAlarms
-            .slice(0, 4)
-            .map((a) => `<div class="meta-text" style="color:inherit">${escapeHtml(a.summary)}</div>`)
-            .join('')}
-        </div>`
-      : '';
-
   const rowsHtml = rows
     .map(({ node, depth, hasChildren, expanded }) => {
       const indent = 12 + depth * 18;
@@ -626,7 +687,6 @@ function renderPointsTab() {
     .join('');
 
   mainEl.innerHTML = `
-    ${alarmsBanner}
     <div class="search-box">
       <input id="point-search-input" class="input" type="search" placeholder="Filter ${state.allPointNames.length} points..." value="${escapeHtml(state.pointQuery)}" />
     </div>
@@ -697,6 +757,64 @@ function plotPointsAsNewGraph(title, pointNames) {
   loadActiveTimeSeries();
 }
 
+function renderAlarmsTab() {
+  const alarms = state.activeAlarms || [];
+  const cardsHtml = alarms
+    .map((a) => {
+      const info = state.alarmSinceCache[a.pointName];
+      let sinceText = 'Checking history...';
+      if (info) {
+        if (info.status === 'found' && info.sinceMs) {
+          sinceText = formatUtcFull(info.sinceMs);
+        } else if (info.status === 'before_window' && info.sinceMs) {
+          sinceText = `Before ${formatUtcFull(info.sinceMs)}`;
+        } else if (info.status === 'unknown') {
+          sinceText = 'Not found in recent history';
+        }
+      }
+      const flags = [
+        `P${a.priority}`,
+        a.acknowledged ? 'Ack' : null,
+        a.shelved ? 'Shelved' : null
+      ]
+        .filter(Boolean)
+        .join(' • ');
+
+      return `<div class="card" style="border-left: 4px solid var(--error)">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px">
+          <div style="min-width:0">
+            <div class="mono" style="font-weight:700; word-break:break-all">${escapeHtml(a.pointName)}</div>
+            <div class="meta-text" style="margin-top:4px">Active since: <strong>${escapeHtml(sinceText)}</strong></div>
+            <div class="meta-text" style="margin-top:2px">${escapeHtml(flags)}</div>
+            ${a.guidance ? `<div class="meta-text" style="margin-top:4px">${escapeHtml(a.guidance)}</div>` : ''}
+          </div>
+          <button class="btn small" data-plot-alarm="${escapeHtml(a.pointName)}">Plot</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  mainEl.innerHTML = `
+    <div class="toolbar" style="padding-top:8px">
+      <strong>${alarms.length} Active Alarm${alarms.length === 1 ? '' : 's'}</strong>
+      <button id="refresh-alarms-btn" class="btn small">↻ Refresh</button>
+    </div>
+    ${cardsHtml || '<div class="card meta-text">No active alarms.</div>'}
+  `;
+
+  document.getElementById('refresh-alarms-btn')?.addEventListener('click', async () => {
+    await pollAlarms();
+    await resolveAlarmStartTimes(state.activeAlarms, true);
+  });
+
+  mainEl.querySelectorAll('[data-plot-alarm]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const pt = btn.dataset.plotAlarm;
+      if (pt) plotPointsAsNewGraph(pt, [pt]);
+    })
+  );
+}
+
 function renderServersTab() {
   const srv = getActiveServer();
   let statusLine = 'Disconnected';
@@ -751,6 +869,7 @@ function renderServersTab() {
       state.allPointNames = [];
       state.metadataCache = {};
       state.activeAlarms = [];
+      state.alarmSinceCache = {};
       connectToActiveServer();
     })
   );
