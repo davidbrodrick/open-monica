@@ -113,6 +113,7 @@ modalBackdrop.addEventListener('click', (e) => {
 function setActiveTab(tab) {
   state.dropdownOpen = false;
   state.activeTab = tab;
+  mainEl.scrollTop = 0;
   document.querySelectorAll('.nav-item').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
@@ -415,6 +416,12 @@ function render() {
 
 function renderTablesTab() {
   const active = getActiveTable();
+  const prevMainScrollTop = mainEl.scrollTop;
+  const prevTableScroll = mainEl.querySelector('.table-scroll');
+  const prevTableScrollTop = prevTableScroll ? prevTableScroll.scrollTop : 0;
+  const prevTableScrollLeft = prevTableScroll ? prevTableScroll.scrollLeft : 0;
+  const preserveScroll = prevTableScroll && prevTableScroll.dataset.tableId === (active?.id || '');
+
   const optionsHtml = state.pointTables
     .map(
       (t) =>
@@ -463,7 +470,7 @@ function renderTablesTab() {
       .join('');
 
     tableHtml = `
-      <div class="table-scroll">
+      <div class="table-scroll" data-table-id="${escapeHtml(active.id)}">
         <table class="monica-table">
           <thead>
             <tr>
@@ -501,6 +508,15 @@ function renderTablesTab() {
     </div>
     ${tableHtml}
   `;
+
+  if (preserveScroll) {
+    mainEl.scrollTop = prevMainScrollTop;
+    const nextTableScroll = mainEl.querySelector('.table-scroll');
+    if (nextTableScroll) {
+      nextTableScroll.scrollTop = prevTableScrollTop;
+      nextTableScroll.scrollLeft = prevTableScrollLeft;
+    }
+  }
 
   const tableSelect = document.getElementById('table-select');
   tableSelect?.addEventListener('pointerdown', () => {
@@ -828,6 +844,7 @@ function plotPointsAsNewGraph(title, pointNames) {
 }
 
 function renderAlarmsTab() {
+  const prevMainScrollTop = mainEl.scrollTop;
   const alarms = state.activeAlarms || [];
   const cardsHtml = alarms
     .map((a) => {
@@ -873,6 +890,8 @@ function renderAlarmsTab() {
     </div>
     ${cardsHtml || '<div class="card meta-text">No active alarms.</div>'}
   `;
+
+  mainEl.scrollTop = prevMainScrollTop;
 
   document.getElementById('refresh-alarms-btn')?.addEventListener('click', async () => {
     await pollAlarms();
